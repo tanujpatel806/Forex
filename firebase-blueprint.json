@@ -1,0 +1,239 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player profile storing synced Google or Discord display name and avatar.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown in lobbies and at the card table."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "HTTPS URL for the player's Google or Discord profile avatar."
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["google", "discord"],
+          "description": "Active identity provider badge displayed on the player profile."
+        },
+        "discordId": {
+          "type": "string",
+          "description": "Optional linked Discord user ID."
+        },
+        "discordUsername": {
+          "type": "string",
+          "description": "Optional linked Discord global_name or username."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created (submitted via FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update (submitted via FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "displayName", "provider", "createdAt", "updatedAt"]
+    },
+    "CameoRoom": {
+      "title": "CameoRoom",
+      "description": "Real-time 4-8 player Cameo Holiday Edition multiplayer game room state.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "Unique 6-character uppercase alphanumeric invite code."
+        },
+        "hostId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room creator and host."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list (1-8) of Firebase Auth UIDs of human players in the room."
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "description": "Maximum allowed players in this room (4 to 8)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["lobby", "peek", "playing", "finished"],
+          "description": "Current game room phase."
+        },
+        "players": {
+          "type": "array",
+          "description": "Bounded list (1-8) of player state objects including hands, bots, and avatars."
+        },
+        "deck": {
+          "type": "array",
+          "description": "Remaining draw pile cards (up to 108 cards for 2 decks + jokers)."
+        },
+        "discardPile": {
+          "type": "array",
+          "description": "Discarded cards stack."
+        },
+        "turnIndex": {
+          "type": "integer",
+          "description": "Index in players array of the player whose turn is active."
+        },
+        "turnStep": {
+          "type": "string",
+          "enum": ["draw", "action", "power"],
+          "description": "Current step within the active player's turn."
+        },
+        "drawnCard": {
+          "type": "object",
+          "description": "Optional card currently held by the active player during action step."
+        },
+        "drawnFrom": {
+          "type": "string",
+          "enum": ["deck", "discard"],
+          "description": "Optional source pile of the currently drawn card."
+        },
+        "activePower": {
+          "type": "string",
+          "enum": ["peek_own", "spy_opp", "blind_swap", "king_swap"],
+          "description": "Optional power card ability currently being resolved."
+        },
+        "cameoCallerId": {
+          "type": "string",
+          "description": "Optional player ID who called Cameo to trigger the final round."
+        },
+        "finalTurnsRemaining": {
+          "type": "integer",
+          "description": "Countdown of remaining turns after Cameo is called."
+        },
+        "lastEvent": {
+          "type": "string",
+          "description": "Short human-readable summary of the latest game event."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created (submitted via FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest room mutation (submitted via FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostId",
+        "memberUids",
+        "maxPlayers",
+        "status",
+        "players",
+        "deck",
+        "discardPile",
+        "turnIndex",
+        "turnStep",
+        "finalTurnsRemaining",
+        "lastEvent",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TournamentStanding": {
+      "title": "TournamentStanding",
+      "description": "Holiday tournament leaderboard entry tracking a player's wins, best low Cameo hand score, high single-round score, and total tournament points.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the leaderboard player."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown on the tournament standings."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Optional HTTPS avatar URL from Google or Discord."
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["google", "discord"],
+          "description": "Active identity provider badge."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total Cameo rounds won in the holiday tournament."
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total completed Cameo rounds played."
+        },
+        "tournamentPoints": {
+          "type": "integer",
+          "description": "Cumulative holiday tournament ranking points."
+        },
+        "bestHandScore": {
+          "type": "integer",
+          "description": "Lowest (best) Cameo hand score achieved across completed rounds (99 if no completed round yet)."
+        },
+        "bestSingleRoundPoints": {
+          "type": "integer",
+          "description": "Highest tournament points earned in a single round."
+        },
+        "winStreak": {
+          "type": "integer",
+          "description": "Current consecutive round win streak."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the player joined the tournament leaderboard."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest recorded tournament result."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "provider",
+        "wins",
+        "gamesPlayed",
+        "tournamentPoints",
+        "bestHandScore",
+        "bestSingleRoundPoints",
+        "winStreak",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Per-user Cameo profile storing Google/Discord display name and avatar."
+    },
+    "/rooms/{roomCode}": {
+      "schema": {
+        "$ref": "#/entities/CameoRoom"
+      },
+      "description": "Multiplayer Cameo game rooms synchronized in real time across players."
+    },
+    "/leaderboard/{userId}": {
+      "schema": {
+        "$ref": "#/entities/TournamentStanding"
+      },
+      "description": "Global Holiday Tournament leaderboard standings ranked by points, wins, and best Cameo score."
+    }
+  }
+}

@@ -1,0 +1,2805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cameo — Multiplayer Card Game</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #08121e;
+      background-image: radial-gradient(circle at 50% 0%, #132a2e 0%, #08121e 65%);
+      color: #f8fafc;
+      overscroll-behavior-y: contain;
+    }
+
+    /* Festive Christmas Card Back (Ornate Crimson, Pine & Gold Filigree) */
+    .card-back {
+      background:
+        radial-gradient(circle at 50% 50%, rgba(251, 191, 36, 0.16) 0%, transparent 62%),
+        repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.04) 0px, rgba(255, 255, 255, 0.04) 2px, transparent 2px, transparent 8px),
+        linear-gradient(135deg, #991b1b 0%, #7f1d1d 48%, #14532d 100%);
+      border: 2px solid #fbbf24;
+      box-shadow: inset 0 0 0 2px rgba(253, 224, 71, 0.35), 0 4px 12px rgba(0, 0, 0, 0.45);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card-back::before {
+      content: '❄';
+      position: absolute;
+      top: 4px;
+      left: 6px;
+      font-size: 10px;
+      color: rgba(254, 240, 138, 0.7);
+      pointer-events: none;
+    }
+
+    .card-back::after {
+      content: '❄';
+      position: absolute;
+      bottom: 4px;
+      right: 6px;
+      font-size: 10px;
+      color: rgba(254, 240, 138, 0.7);
+      pointer-events: none;
+    }
+
+    /* Festive Christmas Card Front (Warm Ivory Parchment + Gold/Crimson Holiday Trim) */
+    .card-front {
+      background:
+        radial-gradient(circle at 50% 50%, #fffdf7 30%, #fef3c7 100%);
+      color: #0f172a;
+      border: 2px solid #d97706;
+      box-shadow: inset 0 0 0 2px rgba(220, 38, 38, 0.22), 0 6px 14px rgba(0, 0, 0, 0.35);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card-front-red {
+      border-color: #dc2626;
+      box-shadow: inset 0 0 0 2px rgba(217, 119, 6, 0.28), 0 6px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    .card-front-joker {
+      background: linear-gradient(145deg, #fefce8 0%, #dcfce7 50%, #fee2e2 100%);
+      border: 2px solid #eab308;
+    }
+
+    .card-glow {
+      box-shadow: 0 0 20px rgba(250, 204, 21, 0.85), 0 0 32px rgba(56, 189, 248, 0.45) !important;
+      border-color: #fde047 !important;
+      transform: translateY(-3px);
+    }
+
+    .card-snap-target {
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.85), 0 0 26px rgba(250, 204, 21, 0.75) !important;
+      border-color: #ef4444 !important;
+    }
+
+    /* Cozy Holiday Pine & Crimson Velvet Felt Table */
+    .table-felt {
+      background:
+        radial-gradient(circle at 50% 45%, #166534 0%, #064e3b 52%, #1c1917 100%);
+      box-shadow: inset 0 0 45px rgba(0, 0, 0, 0.55), 0 10px 30px rgba(0, 0, 0, 0.4);
+    }
+
+    /* Twinkling Holiday String Lights */
+    @keyframes bulbTwinkle {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.42; transform: scale(0.86); }
+    }
+
+    .holiday-bulb {
+      width: 9px;
+      height: 12px;
+      border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+      animation: bulbTwinkle 1.8s infinite ease-in-out;
+    }
+
+    /* Festive Ribbon Accent on Cards/Panels */
+    .holiday-ribbon-border {
+      box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.25), 0 20px 45px rgba(0, 0, 0, 0.55);
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-emerald-500 selection:text-white">
+
+  <!-- Gentle Falling Snowflakes & Holiday Confetti Overlay -->
+  <canvas id="christmas-snow-canvas" class="fixed inset-0 w-full h-full pointer-events-none z-50"></canvas>
+
+  <!-- Top Navigation Bar -->
+  <header class="w-full bg-slate-950/90 backdrop-blur border-b border-amber-500/30 px-4 py-3 flex items-center justify-between sticky top-0 z-40 relative">
+    <!-- Twinkling String Lights Garland along bottom edge of header -->
+    <div id="holiday-garland-bar" aria-hidden="true" class="absolute left-0 right-0 -bottom-2.5 flex items-center justify-around px-2 pointer-events-none overflow-hidden">
+      <span class="holiday-bulb bg-rose-500 shadow-[0_0_8px_#f43f5e]" style="animation-delay: 0s;"></span>
+      <span class="holiday-bulb bg-amber-400 shadow-[0_0_8px_#fbbf24]" style="animation-delay: 0.3s;"></span>
+      <span class="holiday-bulb bg-emerald-400 shadow-[0_0_8px_#34d399]" style="animation-delay: 0.6s;"></span>
+      <span class="holiday-bulb bg-sky-400 shadow-[0_0_8px_#38bdf8]" style="animation-delay: 0.9s;"></span>
+      <span class="holiday-bulb bg-rose-500 shadow-[0_0_8px_#f43f5e]" style="animation-delay: 1.2s;"></span>
+      <span class="holiday-bulb bg-amber-400 shadow-[0_0_8px_#fbbf24]" style="animation-delay: 0.2s;"></span>
+      <span class="holiday-bulb bg-emerald-400 shadow-[0_0_8px_#34d399]" style="animation-delay: 0.5s;"></span>
+      <span class="holiday-bulb bg-rose-500 shadow-[0_0_8px_#f43f5e]" style="animation-delay: 0.8s;"></span>
+      <span class="holiday-bulb bg-amber-400 shadow-[0_0_8px_#fbbf24]" style="animation-delay: 1.1s;"></span>
+      <span class="holiday-bulb bg-emerald-400 shadow-[0_0_8px_#34d399]" style="animation-delay: 1.4s;"></span>
+      <span class="holiday-bulb bg-sky-400 shadow-[0_0_8px_#38bdf8]" style="animation-delay: 0.4s;"></span>
+      <span class="holiday-bulb bg-rose-500 shadow-[0_0_8px_#f43f5e]" style="animation-delay: 0.7s;"></span>
+    </div>
+
+    <div class="flex items-center gap-2.5">
+      <div class="relative w-9 h-9 rounded-xl bg-gradient-to-br from-rose-600 via-red-600 to-emerald-700 border border-amber-300/60 flex items-center justify-center shadow-lg shadow-rose-500/20 font-extrabold text-amber-200 text-lg">
+        <!-- Festive Santa Hat SVG Accent -->
+        <svg class="w-6 h-6 -top-3 -left-2 absolute pointer-events-none drop-shadow" viewBox="0 0 32 32" fill="none">
+          <path d="M5 21C7 11 16 6 26 9C22 14 20 18 20 21H5Z" fill="#dc2626"/>
+          <circle cx="27" cy="10" r="3" fill="#ffffff"/>
+          <rect x="4" y="19" width="18" height="4.5" rx="2.25" fill="#ffffff"/>
+        </svg>
+        C
+      </div>
+      <div>
+        <div class="flex items-center gap-1.5">
+          <h1 class="font-extrabold text-lg tracking-tight leading-none text-white">CAMEO</h1>
+          <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-500/20 text-amber-300 border border-amber-400/30 font-bold">🎄 Holiday Edition</span>
+        </div>
+        <p class="text-[11px] text-slate-400 font-medium mt-0.5">4–8 Player Party Card Game</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <span id="connection-badge" class="hidden sm:inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="connection-text">Connecting...</span>
+      </span>
+
+      <!-- Signed-in User Profile Pill & Live Sync Status -->
+      <div id="header-profile-pill" class="hidden items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-slate-800/90 border border-slate-700">
+        <img id="header-avatar-img" src="https://placehold.co/64x64/1e293b/34d399?text=U" onerror="this.src='https://placehold.co/64x64/1e293b/34d399?text=U'" alt="Avatar" class="w-6 h-6 rounded-full object-cover border border-slate-600" />
+        <div class="flex items-center gap-1.5">
+          <span id="header-username-text" class="text-xs font-bold text-white max-w-[95px] truncate">Player</span>
+          <span id="header-provider-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-extrabold uppercase">GUEST</span>
+        </div>
+        <button id="sync-profile-btn" onclick="forceSyncExternalProfile(true)" title="Sync latest Google/Discord name & avatar" class="ml-0.5 p-1 rounded-full hover:bg-slate-700 text-slate-300 hover:text-emerald-400 transition">
+          <svg id="sync-icon-svg" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        </button>
+        <button id="header-signout-btn" onclick="handleSignOut()" title="Sign Out" class="text-[11px] text-rose-400 hover:text-rose-300 font-semibold pl-1 border-l border-slate-700">
+          Exit
+        </button>
+      </div>
+
+      <button id="toggle-festive-btn" onclick="toggleChristmasDecorations()" title="Toggle Christmas Snow & Lights" class="px-2.5 py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900/80 text-amber-200 border border-amber-500/40 text-xs font-bold transition active:scale-95">
+        ❄️ Snow: ON
+      </button>
+
+      <button onclick="toggleSetupModal(true)" title="OAuth & Hosting Setup Guide" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition active:scale-95">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+      </button>
+      <button onclick="toggleRulesModal(true)" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition active:scale-95">
+        Rules & Points
+      </button>
+      <button id="leave-room-btn" onclick="leaveRoom()" class="hidden px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold border border-rose-500/30 transition active:scale-95">
+        Leave
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast / Notification Banner -->
+  <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-full max-w-md px-4"></div>
+
+  <!-- MAIN APP CONTAINER -->
+  <main class="flex-1 flex flex-col w-full max-w-6xl mx-auto p-3 sm:p-5">
+
+    <!-- 1. LANDING / ROOM CREATION & JOIN SCREEN -->
+    <section id="view-landing" class="flex-1 flex items-center justify-center py-4">
+      <div class="w-full max-w-md bg-slate-900/90 border border-amber-500/30 holiday-ribbon-border rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+        <!-- Corner Holly Decoration -->
+        <div aria-hidden="true" class="absolute top-3 right-4 text-xl select-none pointer-events-none opacity-90">🎄✨</div>
+        <div aria-hidden="true" class="absolute top-3 left-4 text-lg select-none pointer-events-none opacity-85">❄️</div>
+
+        <div class="text-center mb-6">
+          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 border border-amber-400/30 text-amber-300 text-xs font-semibold mb-3">
+            🎅 Holiday Party Edition • WhatsApp Links
+          </div>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Play Cameo Online</h2>
+          <p class="text-slate-400 text-sm mt-1.5">Create a festive room, share the link on WhatsApp, and outsmart your friends with the lowest score.</p>
+        </div>
+
+        <!-- Direct Invite Alert Banner (shown when URL has ?room=XYZ) -->
+        <div id="invite-detected-banner" class="hidden mb-5 p-3.5 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-semibold text-indigo-300 uppercase tracking-wider">Room Invite Link Detected</p>
+            <p class="text-sm text-white font-bold mt-0.5">Room Code: <span id="invite-room-display" class="font-mono text-indigo-300"></span></p>
+          </div>
+          <button onclick="clearInviteParam()" class="text-xs text-slate-400 hover:text-white underline">Reset</button>
+        </div>
+
+        <!-- OAuth Sign-In Section (Google & Discord) -->
+        <div id="oauth-signin-panel" class="mb-5 space-y-2.5">
+          <button onclick="signInWithGoogle()" class="w-full py-3 px-4 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-sm flex items-center justify-center gap-2.5 shadow-md transition active:scale-[0.98]">
+            <svg class="w-4 h-4" viewBox="0 0 24 24">
+              <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+              <path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"/>
+              <path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"/>
+              <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+            </svg>
+            Continue with Google
+          </button>
+
+          <button onclick="signInWithDiscord()" class="w-full py-3 px-4 rounded-2xl bg-[#5865F2] hover:bg-[#4752C4] text-white font-bold text-sm flex items-center justify-center gap-2.5 shadow-md shadow-[#5865F2]/25 transition active:scale-[0.98]">
+            <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24">
+              <path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/>
+            </svg>
+            Continue with Discord
+          </button>
+
+          <div class="relative flex py-1.5 items-center">
+            <div class="flex-grow border-t border-slate-800"></div>
+            <span class="flex-shrink mx-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Or Play as Guest</span>
+            <div class="flex-grow border-t border-slate-800"></div>
+          </div>
+        </div>
+
+        <!-- Active Authenticated Profile Card (Shown once signed in via Google/Discord) -->
+        <div id="authenticated-profile-card" class="hidden mb-5 p-3.5 rounded-2xl bg-slate-950 border border-emerald-500/30 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <img id="landing-avatar-img" src="https://placehold.co/80x80/1e293b/34d399?text=U" onerror="this.src='https://placehold.co/80x80/1e293b/34d399?text=U'" alt="Profile Avatar" class="w-11 h-11 rounded-full object-cover border-2 border-emerald-400 shrink-0" />
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <p id="landing-username-text" class="text-sm font-extrabold text-white truncate">Signed In User</p>
+                <span id="landing-provider-badge" class="px-1.5 py-0.5 rounded text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-300">GOOGLE</span>
+              </div>
+              <p class="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                Auto-syncing profile picture & name
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="forceSyncExternalProfile(true)" title="Refresh Profile Now" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-300 border border-slate-700 transition">
+              Sync
+            </button>
+            <button onclick="handleSignOut()" class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-xs font-semibold text-rose-300 border border-rose-500/30 transition">
+              Sign Out
+            </button>
+          </div>
+        </div>
+
+        <!-- Player Name Input (Guest fallback or custom nickname override) -->
+        <div class="space-y-4">
+          <div id="guest-name-wrapper">
+            <label for="player-name-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Display Name</label>
+            <input id="player-name-input" type="text" maxlength="24" placeholder="e.g., Captain_777"
+              class="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition font-medium" />
+          </div>
+
+          <!-- Primary Join Action when arriving via invite link -->
+          <div id="direct-join-box" class="hidden pt-1">
+            <button onclick="handleJoinRoomFromInput()" class="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 text-white font-bold text-base shadow-lg shadow-indigo-500/25 transition active:scale-[0.98]">
+              Join Room Now →
+            </button>
+          </div>
+
+          <!-- Create Room Card -->
+          <div id="create-room-box" class="pt-2 border-t border-slate-800/80">
+            <div class="flex items-center justify-between mb-2">
+              <label for="max-players-select" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Max Room Size (4–8)</label>
+              <select id="max-players-select" class="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-sm font-semibold text-emerald-400 focus:outline-none focus:border-emerald-500">
+                <option value="4">4 Players</option>
+                <option value="5">5 Players</option>
+                <option value="6" selected>6 Players</option>
+                <option value="7">7 Players</option>
+                <option value="8">8 Players</option>
+              </select>
+            </div>
+            <button onclick="handleCreateRoom()" class="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-slate-950 font-extrabold text-base shadow-lg shadow-emerald-500/25 transition active:scale-[0.98]">
+              + Create New Game Room
+            </button>
+          </div>
+
+          <!-- Manual Join by Code -->
+          <div id="manual-join-box" class="pt-3 border-t border-slate-800/80">
+            <label for="room-code-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Or Join With Room Code</label>
+            <div class="flex gap-2">
+              <input id="room-code-input" type="text" maxlength="6" placeholder="ABC123"
+                class="flex-1 px-4 py-3 rounded-2xl bg-slate-950 border border-slate-700 text-white uppercase font-mono tracking-widest placeholder-slate-600 focus:outline-none focus:border-indigo-500" />
+              <button onclick="handleJoinRoomFromInput()" class="px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold border border-slate-700 transition active:scale-95">
+                Join
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. MULTIPLAYER LOBBY SCREEN -->
+    <section id="view-lobby" class="hidden flex-1 flex items-center justify-center py-2">
+      <div class="w-full max-w-xl bg-slate-900/95 border border-amber-500/30 holiday-ribbon-border rounded-3xl p-5 sm:p-8 shadow-2xl relative">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-800">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-amber-300">🎄 Holiday Game Lobby</span>
+            <div class="flex items-center gap-2.5 mt-1">
+              <h2 class="text-2xl sm:text-3xl font-black font-mono tracking-wider text-white" id="lobby-room-code">------</h2>
+              <span id="lobby-player-count" class="px-2.5 py-1 rounded-full bg-rose-950/80 text-amber-200 text-xs font-bold border border-amber-500/30">1 / 6</span>
+            </div>
+          </div>
+          <div class="text-right">
+            <p class="text-xs text-slate-400">Holiday Deck Setup</p>
+            <p id="lobby-deck-info" class="text-xs font-bold text-emerald-300 mt-0.5">1 Deck + 2 Santa Jokers</p>
+          </div>
+        </div>
+
+        <!-- WhatsApp & Link Sharing Box -->
+        <div class="my-5 p-4 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-300">Invite Friends — They join automatically on click!</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="share-link-input" type="text" readonly
+              class="flex-1 px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-300 font-mono select-all focus:outline-none" />
+            <button onclick="copyInviteLink()" class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 transition active:scale-95 shrink-0">
+              Copy Link
+            </button>
+          </div>
+          <a id="whatsapp-share-btn" href="#" target="_blank" rel="noopener noreferrer"
+            class="w-full py-3 px-4 rounded-2xl bg-[#25D366] hover:bg-[#20bd5a] text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition active:scale-[0.98]">
+            <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.006c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86s.274.072.376-.043c.101-.116.433-.506.549-.68.116-.173.231-.145.39-.087s1.011.477 1.184.564.289.13.332.202c.045.072.045.419-.1.824z"/></svg>
+            Invite Friends on WhatsApp
+          </a>
+        </div>
+
+        <!-- Connected Players List -->
+        <div class="mb-6">
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Players in Room</h3>
+            <button id="add-bot-btn" onclick="addBotToLobby()" class="hidden text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-semibold transition">
+              + Add Practice Bot
+            </button>
+          </div>
+          <div id="lobby-players-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+        </div>
+
+        <!-- Host Start Controls -->
+        <div id="host-controls" class="hidden space-y-2">
+          <button id="start-game-btn" onclick="hostStartGame()" disabled
+            class="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 font-black text-base tracking-wide shadow-xl shadow-emerald-500/20 disabled:shadow-none transition active:scale-[0.98]">
+            Waiting for Players (Min 2)...
+          </button>
+          <p class="text-center text-xs text-slate-400">Supports up to <span id="host-max-label">6</span> players. You can start as soon as at least 2 players join.</p>
+        </div>
+
+        <div id="guest-waiting-banner" class="hidden p-4 rounded-2xl bg-slate-800/70 border border-slate-700 text-center">
+          <p class="text-sm font-semibold text-slate-200">Waiting for the host to start the game...</p>
+          <p class="text-xs text-slate-400 mt-1">Get ready to memorize your bottom 2 cards once the round starts!</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. ACTIVE GAME TABLE SCREEN -->
+    <section id="view-game" class="hidden flex-1 flex flex-col justify-between gap-3">
+
+      <!-- Top Status & Action Prompt Bar -->
+      <div class="bg-slate-900/95 border border-slate-800 rounded-2xl p-3 sm:px-5 flex flex-wrap items-center justify-between gap-2 shadow-lg">
+        <div class="flex items-center gap-2.5">
+          <span id="turn-indicator-pill" class="px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+            Initial Peek
+          </span>
+          <p id="game-instruction-text" class="text-xs sm:text-sm font-medium text-slate-200">
+            Memorize your bottom 2 cards!
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-slate-400 font-mono">Room: <strong id="game-room-badge" class="text-white"></strong></span>
+        </div>
+      </div>
+
+      <!-- Opponents Grid (Responsive for up to 7 opponents) -->
+      <div id="opponents-container" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5"></div>
+
+      <!-- Center Table: Draw Pile, Active Drawn Card, Discard Pile & Power Controls -->
+      <div class="table-felt border-2 border-amber-500/35 rounded-3xl p-4 sm:p-6 shadow-inner flex flex-col items-center justify-center gap-4 my-auto relative overflow-hidden">
+        <!-- Subtle Festive Corner Sprigs -->
+        <span aria-hidden="true" class="absolute top-2.5 left-3.5 text-sm opacity-75 pointer-events-none select-none">❄️✨</span>
+        <span aria-hidden="true" class="absolute top-2.5 right-3.5 text-sm opacity-75 pointer-events-none select-none">🎄❄️</span>
+
+        <div class="flex items-center justify-center gap-5 sm:gap-10">
+
+          <!-- Draw Pile -->
+          <div class="flex flex-col items-center gap-1.5">
+            <button id="draw-pile-btn" onclick="onClickDrawPile()" disabled
+              class="w-20 h-28 sm:w-24 sm:h-36 rounded-2xl card-back flex flex-col items-center justify-center shadow-xl transition disabled:opacity-60 disabled:cursor-not-allowed relative">
+              <span class="text-base leading-none mb-0.5">🎄</span>
+              <span class="text-[11px] font-black tracking-widest text-amber-200 uppercase">CAMEO</span>
+              <span id="deck-count-label" class="mt-1 px-2 py-0.5 rounded-full bg-slate-950/85 text-[11px] font-mono text-amber-300 border border-amber-500/40">54</span>
+            </button>
+            <span class="text-[11px] font-semibold text-amber-100/90">Draw Pile</span>
+          </div>
+
+          <!-- Center Held / Drawn Card Staging Area -->
+          <div id="drawn-card-stage" class="hidden flex-col items-center gap-1.5">
+            <div id="drawn-card-visual" class="w-20 h-28 sm:w-24 sm:h-36 rounded-2xl card-front flex flex-col justify-between p-2.5 shadow-2xl ring-4 ring-amber-400/60">
+              <!-- Populated dynamically -->
+            </div>
+            <span class="text-[11px] font-bold text-amber-300">Drawn Card</span>
+          </div>
+
+          <!-- Discard Pile -->
+          <div class="flex flex-col items-center gap-1.5">
+            <button id="discard-pile-btn" onclick="onClickDiscardPile()" disabled
+              class="w-20 h-28 sm:w-24 sm:h-36 rounded-2xl border-2 border-dashed border-amber-400/40 bg-slate-950/40 flex flex-col items-center justify-center shadow-xl transition disabled:cursor-not-allowed">
+              <span class="text-xs text-amber-200/60 font-semibold">Empty</span>
+            </button>
+            <span class="text-[11px] font-semibold text-amber-100/90">Discard Pile</span>
+          </div>
+
+        </div>
+
+        <!-- Contextual Action Buttons (Discard Drawn Card, Confirm Power, Call Cameo, Peek Ready) -->
+        <div id="center-action-controls" class="flex flex-wrap items-center justify-center gap-2.5 min-h-[42px]"></div>
+      </div>
+
+      <!-- Current Player's Hand & Controls -->
+      <div id="my-hand-panel" class="bg-slate-900/95 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2.5">
+            <img id="my-hand-avatar" src="https://placehold.co/64x64/1e293b/34d399?text=U" onerror="this.src='https://placehold.co/64x64/1e293b/34d399?text=U'" alt="My Avatar" class="w-7 h-7 rounded-full object-cover border border-emerald-400/70" />
+            <h3 class="font-bold text-sm sm:text-base text-white" id="my-player-label">Your Hand</h3>
+            <span id="my-provider-tag" class="hidden px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-extrabold uppercase"></span>
+            <span id="my-cameo-locked-badge" class="hidden px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-extrabold">
+              CAMEO CALLED (LOCKED)
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button id="snap-mode-btn" onclick="toggleSnapMode()"
+              class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 text-xs font-bold transition active:scale-95">
+              ⚡ Snap Match
+            </button>
+            <button id="call-cameo-btn" onclick="callCameo()" disabled
+              class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white text-xs font-extrabold shadow-md transition active:scale-95">
+              🔥 Call Cameo!
+            </button>
+          </div>
+        </div>
+
+        <!-- Player's Grid of Cards (2x2 initially, can expand if penalty card or shrink on snap) -->
+        <div id="my-cards-grid" class="grid grid-cols-4 sm:flex sm:justify-center gap-2.5 sm:gap-4"></div>
+      </div>
+
+    </section>
+
+    <!-- 4. ROUND RESULTS / SCOREBOARD MODAL OVERLAY -->
+    <section id="view-scoreboard" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+      <div class="w-full max-w-2xl bg-slate-900 border-2 border-amber-400/50 holiday-ribbon-border rounded-3xl p-6 sm:p-8 shadow-2xl my-auto relative overflow-hidden">
+        <div aria-hidden="true" class="absolute top-3 left-4 text-xl pointer-events-none">🎄✨</div>
+        <div aria-hidden="true" class="absolute top-3 right-4 text-xl pointer-events-none">🎁✨</div>
+        <div class="text-center mb-6">
+          <span class="px-3 py-1 rounded-full bg-rose-500/20 text-amber-300 border border-amber-400/40 text-xs font-extrabold uppercase tracking-wider">
+            🎅 Holiday Round Complete
+          </span>
+          <h2 id="winner-headline" class="text-2xl sm:text-3xl font-black text-white mt-2">Winner Announced!</h2>
+          <p id="winner-subtext" class="text-sm text-slate-400 mt-1">Lowest total card value wins the round.</p>
+        </div>
+
+        <div id="scoreboard-list" class="space-y-3 mb-6 max-h-[55vh] overflow-y-auto pr-1"></div>
+
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <button id="play-again-btn" onclick="hostRestartRound()" class="hidden px-6 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-sm shadow-lg transition active:scale-95">
+            Play Another Round
+          </button>
+          <button onclick="returnToLobby()" class="px-6 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm border border-slate-700 transition active:scale-95">
+            Back to Lobby
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- HOW TO PLAY / RULES MODAL -->
+  <div id="rules-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl my-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+        <h3 class="text-lg font-extrabold text-white">How to Play Cameo</h3>
+        <button onclick="toggleRulesModal(false)" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="py-4 space-y-4 text-xs sm:text-sm text-slate-300 max-h-[70vh] overflow-y-auto pr-1">
+        <div>
+          <h4 class="font-bold text-emerald-400 uppercase text-xs tracking-wider mb-1">Objective</h4>
+          <p>Finish the round with the <strong>lowest total points</strong> across your face-down cards. At the start, peek at your <strong>bottom 2 cards</strong> and remember them!</p>
+        </div>
+
+        <div>
+          <h4 class="font-bold text-emerald-400 uppercase text-xs tracking-wider mb-1">Card Point Values</h4>
+          <div class="grid grid-cols-2 gap-1.5 bg-slate-950 p-3 rounded-2xl border border-slate-800 font-medium">
+            <div>♥/♦ <strong>Red King:</strong> <span class="text-emerald-400 font-bold">-1 pt</span></div>
+            <div>🃏 <strong>Joker:</strong> <span class="text-emerald-400 font-bold">0 pts</span></div>
+            <div>🅰️ <strong>Ace:</strong> 1 pt</div>
+            <div>🔢 <strong>2 – 10:</strong> Face value</div>
+            <div>👑 <strong>Jack / Queen:</strong> 10 pts</div>
+            <div>♠/♣ <strong>Black King:</strong> 10 pts</div>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="font-bold text-emerald-400 uppercase text-xs tracking-wider mb-1">Power Cards (When Drawn & Discarded Immediately)</h4>
+          <ul class="space-y-1.5 list-disc pl-4">
+            <li><strong>7 or 8 (Peek):</strong> Secretly view 1 of your own cards.</li>
+            <li><strong>9 or 10 (Spy):</strong> Secretly view 1 of an opponent's cards.</li>
+            <li><strong>Jack or Queen (Blind Swap):</strong> Swap 1 of your cards with an opponent's card without looking.</li>
+            <li><strong>Black King (Look & Swap):</strong> Secretly look at 1 of your cards and 1 opponent's card, then decide whether to swap them.</li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 class="font-bold text-amber-400 uppercase text-xs tracking-wider mb-1">⚡ Snapping & 🔥 Calling Cameo</h4>
+          <p>Whenever the top discard card matches one of your cards in rank, hit <strong>Snap Match</strong> and tap your matching card to discard it permanently (wrong guess adds a +1 penalty card). When you think you have the lowest score, click <strong>Call Cameo!</strong> at the start of your turn.</p>
+        </div>
+      </div>
+
+      <button onclick="toggleRulesModal(false)" class="w-full mt-2 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition">
+        Got It!
+      </button>
+    </div>
+  </div>
+
+  <!-- OAUTH & HOSTING SETUP GUIDE MODAL -->
+  <div id="setup-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-xl bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl my-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div>
+          <h3 class="text-lg font-extrabold text-white">Google & Discord Sign-In Setup</h3>
+          <p class="text-xs text-slate-400">Configure Firebase Auth so players can log in with Discord & Google</p>
+        </div>
+        <button onclick="toggleSetupModal(false)" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="py-4 space-y-4 text-xs sm:text-sm text-slate-300 max-h-[70vh] overflow-y-auto pr-1">
+        <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5">
+          <h4 class="font-bold text-emerald-400 uppercase text-xs tracking-wider">1. Enable Google Sign-In in Firebase</h4>
+          <ol class="list-decimal pl-4 space-y-1 text-xs text-slate-300">
+            <li>Open <strong>Firebase Console → Authentication → Sign-in method</strong>.</li>
+            <li>Click <strong>Add new provider → Google</strong>, enable it, and save.</li>
+            <li>Under <strong>Settings → Authorized domains</strong>, add your hosting domain (e.g., <code class="text-emerald-300">yourusername.github.io</code>).</li>
+          </ol>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5">
+          <h4 class="font-bold text-[#8ea1e1] uppercase text-xs tracking-wider">2. Enable Discord OIDC / OAuth2 Sign-In</h4>
+          <ol class="list-decimal pl-4 space-y-1 text-xs text-slate-300">
+            <li>Go to the <strong>Discord Developer Portal → Applications → New Application</strong>.</li>
+            <li>Under <strong>OAuth2</strong>, copy your <strong>Client ID</strong> and <strong>Client Secret</strong>, and add Firebase's callback URL: <code class="text-indigo-300">https://YOUR-PROJECT.firebaseapp.com/__/auth/handler</code>.</li>
+            <li>In <strong>Firebase Console → Authentication → Sign-in method</strong>, click <strong>Add new provider → OpenID Connect (OIDC)</strong>.</li>
+            <li>Set Name to <code class="text-indigo-300">Discord</code> (Provider ID becomes <code class="text-indigo-300">oidc.discord</code>), Issuer URL to <code class="text-indigo-300">https://discord.com</code>, and paste your Client ID & Client Secret.</li>
+          </ol>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
+          <h4 class="font-bold text-amber-400 uppercase text-xs tracking-wider">3. Discord OAuth2 Client ID & Redirect URI</h4>
+          <p class="text-xs text-slate-400">Your Discord Application Client ID (<code class="text-indigo-300">1323648757052608573</code>) is pre-configured below. Add this exact <strong>Redirect URI</strong> inside your Discord Developer Portal → OAuth2 → Redirects:</p>
+          <div class="flex gap-2">
+            <input id="discord-redirect-uri-display" type="text" readonly class="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-[11px] text-emerald-300 font-mono select-all focus:outline-none" />
+            <button onclick="copyDiscordRedirectUri()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 transition shrink-0">Copy URI</button>
+          </div>
+          <div class="flex gap-2 pt-1">
+            <input id="custom-discord-client-id" type="text" value="1323648757052608573" placeholder="Discord Application Client ID" class="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-indigo-500" />
+            <button onclick="saveDiscordClientId()" class="px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold transition">Save</button>
+          </div>
+        </div>
+      </div>
+
+      <button onclick="toggleSetupModal(false)" class="w-full mt-2 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition">
+        Close Setup Guide
+      </button>
+    </div>
+  </div>
+
+  <!-- FIREBASE & REAL-TIME MULTIPLAYER GAME ENGINE -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getAuth,
+      signInAnonymously,
+      signInWithCustomToken,
+      signInWithPopup,
+      GoogleAuthProvider,
+      OAuthProvider,
+      onAuthStateChanged,
+      signOut,
+      reload
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. ENVIRONMENT, AUTHENTICATION & REAL-TIME PROFILE SYNC SETUP
+    // =========================================================================
+    const DEFAULT_DISCORD_CLIENT_ID = '1323648757052608573';
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'cameo-card-game';
+    let db = null;
+    let auth = null;
+    let currentUserId = null;
+    let useCloudSync = false;
+    let profileUnsubscribe = null;
+    let profilePollInterval = null;
+
+    // Active User Profile State (kept in sync with Firestore users/{uid} + OAuth provider)
+    let userProfile = {
+      uid: null,
+      displayName: '',
+      avatarUrl: '',
+      provider: 'guest', // 'google' | 'discord' | 'guest'
+      discordAccessToken: null,
+      updatedAt: 0
+    };
+
+    function getDefaultAvatar(name, provider = 'guest') {
+      const initial = encodeURIComponent((name || 'P').charAt(0).toUpperCase());
+      const bg = provider === 'discord' ? '5865F2' : provider === 'google' ? '059669' : '334155';
+      return `https://placehold.co/96x96/${bg}/ffffff?text=${initial}`;
+    }
+
+    async function initBackend() {
+      try {
+        if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+          const firebaseConfig = JSON.parse(__firebase_config);
+          const app = initializeApp(firebaseConfig);
+          db = getFirestore(app);
+          auth = getAuth(app);
+
+          // Listen for Firebase Auth state changes (Google, Discord OIDC, or Anonymous)
+          onAuthStateChanged(auth, async (firebaseUser) => {
+            if (firebaseUser) {
+              currentUserId = firebaseUser.uid;
+              await handleFirebaseUserAuthenticated(firebaseUser);
+            }
+          });
+
+          if (!auth.currentUser) {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+              await signInWithCustomToken(auth, __initial_auth_token);
+            } else {
+              await signInAnonymously(auth);
+            }
+          }
+          currentUserId = auth.currentUser?.uid || generatePlayerId();
+          useCloudSync = true;
+          updateConnectionBadge(true, 'Live Multiplayer Ready');
+        } else {
+          throw new Error('Local sandbox mode');
+        }
+      } catch (err) {
+        currentUserId = sessionStorage.getItem('cameo_uid') || generatePlayerId();
+        sessionStorage.setItem('cameo_uid', currentUserId);
+        useCloudSync = false;
+        updateConnectionBadge(true, 'Local / Tab Sync Mode');
+      }
+
+      // Check if returning from a direct Discord OAuth2 implicit redirect hash
+      await checkDiscordHashCallback();
+
+      // Load saved Discord Client ID or fall back to hardcoded DEFAULT_DISCORD_CLIENT_ID
+      const savedDiscordId = sessionStorage.getItem('cameo_discord_client_id') || DEFAULT_DISCORD_CLIENT_ID;
+      const clientIdInput = document.getElementById('custom-discord-client-id');
+      if (clientIdInput) clientIdInput.value = savedDiscordId;
+
+      const redirectUriInput = document.getElementById('discord-redirect-uri-display');
+      if (redirectUriInput) redirectUriInput.value = window.location.origin + window.location.pathname;
+
+      // Setup automatic real-time sync triggers when returning from Discord/Google tab
+      window.addEventListener('focus', () => forceSyncExternalProfile(false));
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          forceSyncExternalProfile(false);
+        }
+      });
+
+      // Background poll every 25 seconds for active Google/Discord sessions
+      profilePollInterval = setInterval(() => {
+        if (userProfile.provider === 'google' || userProfile.provider === 'discord') {
+          forceSyncExternalProfile(false);
+        }
+      }, 25000);
+
+      checkUrlInviteParam();
+    }
+
+    // Extract profile details when Firebase Auth user signs in or refreshes
+    async function handleFirebaseUserAuthenticated(firebaseUser) {
+      const providerData = firebaseUser.providerData || [];
+      const discordInfo = providerData.find((p) => p.providerId && p.providerId.includes('discord'));
+      const googleInfo = providerData.find((p) => p.providerId === 'google.com');
+
+      let provider = 'guest';
+      let name = sessionStorage.getItem('cameo_player_name') || '';
+      let avatar = '';
+
+      if (discordInfo) {
+        provider = 'discord';
+        name = discordInfo.displayName || firebaseUser.displayName || name || 'Discord Player';
+        avatar = discordInfo.photoURL || firebaseUser.photoURL || getDefaultAvatar(name, 'discord');
+      } else if (googleInfo) {
+        provider = 'google';
+        name = googleInfo.displayName || firebaseUser.displayName || name || 'Google Player';
+        avatar = googleInfo.photoURL || firebaseUser.photoURL || getDefaultAvatar(name, 'google');
+      } else {
+        provider = sessionStorage.getItem('cameo_auth_provider') || 'guest';
+        avatar = sessionStorage.getItem('cameo_avatar_url') || (name ? getDefaultAvatar(name, provider) : '');
+      }
+
+      userProfile = {
+        ...userProfile,
+        uid: firebaseUser.uid,
+        displayName: name,
+        avatarUrl: avatar,
+        provider,
+        updatedAt: Date.now()
+      };
+
+      if (name) {
+        sessionStorage.setItem('cameo_player_name', name);
+        if (avatar) sessionStorage.setItem('cameo_avatar_url', avatar);
+        sessionStorage.setItem('cameo_auth_provider', provider);
+      }
+
+      subscribeToUserProfileDoc(firebaseUser.uid);
+      if (provider !== 'guest' && name) {
+        await persistUserProfileToCloud();
+      }
+      renderProfileUI();
+      await syncMyProfileIntoActiveRoom();
+    }
+
+    // Subscribe to Firestore user profile document for instant cross-tab / live updates
+    function subscribeToUserProfileDoc(uid) {
+      if (!useCloudSync || !db || !uid) return;
+      if (profileUnsubscribe) {
+        profileUnsubscribe();
+        profileUnsubscribe = null;
+      }
+      const userDocRef = doc(db, 'artifacts', appId, 'users', uid, 'profile', 'main');
+      profileUnsubscribe = onSnapshot(
+        userDocRef,
+        async (snap) => {
+          if (!snap.exists()) return;
+          const remote = snap.data();
+          const changed =
+            remote.displayName !== userProfile.displayName ||
+            remote.avatarUrl !== userProfile.avatarUrl ||
+            remote.provider !== userProfile.provider;
+
+          if (changed && remote.displayName) {
+            userProfile = { ...userProfile, ...remote };
+            sessionStorage.setItem('cameo_player_name', userProfile.displayName);
+            if (userProfile.avatarUrl) sessionStorage.setItem('cameo_avatar_url', userProfile.avatarUrl);
+            sessionStorage.setItem('cameo_auth_provider', userProfile.provider || 'guest');
+            renderProfileUI();
+            await syncMyProfileIntoActiveRoom();
+          }
+        },
+        (err) => {
+          console.warn('Profile snapshot listener warning:', err);
+        }
+      );
+    }
+
+    async function persistUserProfileToCloud() {
+      if (!useCloudSync || !db || !currentUserId || !userProfile.displayName) return;
+      try {
+        const userDocRef = doc(db, 'artifacts', appId, 'users', currentUserId, 'profile', 'main');
+        await setDoc(
+          userDocRef,
+          {
+            uid: currentUserId,
+            displayName: userProfile.displayName,
+            avatarUrl: userProfile.avatarUrl || getDefaultAvatar(userProfile.displayName, userProfile.provider),
+            provider: userProfile.provider || 'guest',
+            updatedAt: Date.now()
+          },
+          { merge: true }
+        );
+      } catch (e) {
+        console.warn('Could not write user profile doc:', e);
+      }
+    }
+
+    // Automatically re-fetches latest Google/Discord username & avatar when user changes them in the app
+    window.forceSyncExternalProfile = async function (manualToast = false) {
+      const syncIcon = document.getElementById('sync-icon-svg');
+      if (syncIcon) syncIcon.classList.add('animate-spin');
+
+      try {
+        let updated = false;
+
+        // 1) If Discord OAuth2 access token is present, fetch fresh user object directly from Discord API
+        const discordToken = userProfile.discordAccessToken || sessionStorage.getItem('cameo_discord_token');
+        if (userProfile.provider === 'discord' && discordToken) {
+          const resp = await fetch('https://discord.com/api/users/@me', {
+            headers: { Authorization: `Bearer ${discordToken}` }
+          });
+          if (resp.ok) {
+            const dUser = await resp.json();
+            const freshName = dUser.global_name || dUser.username;
+            const freshAvatar = dUser.avatar
+              ? `https://cdn.discordapp.com/avatars/${dUser.id}/${dUser.avatar}.${dUser.avatar.startsWith('a_') ? 'gif' : 'png'}?size=128`
+              : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(dUser.id) >> 22n) % 6}.png`;
+
+            if (freshName !== userProfile.displayName || freshAvatar !== userProfile.avatarUrl) {
+              userProfile.displayName = freshName;
+              userProfile.avatarUrl = freshAvatar;
+              updated = true;
+            }
+          }
+        }
+
+        // 2) Reload Firebase Auth user record to pick up updated Google or Discord OIDC photoURL / displayName
+        if (useCloudSync && auth && auth.currentUser && !auth.currentUser.isAnonymous) {
+          await reload(auth.currentUser);
+          const fUser = auth.currentUser;
+          const pData = fUser.providerData?.[0];
+          const freshName = pData?.displayName || fUser.displayName || userProfile.displayName;
+          const freshPhoto = pData?.photoURL || fUser.photoURL || userProfile.avatarUrl;
+
+          if (freshName && (freshName !== userProfile.displayName || freshPhoto !== userProfile.avatarUrl)) {
+            userProfile.displayName = freshName;
+            userProfile.avatarUrl = freshPhoto;
+            updated = true;
+          }
+        }
+
+        if (updated) {
+          sessionStorage.setItem('cameo_player_name', userProfile.displayName);
+          sessionStorage.setItem('cameo_avatar_url', userProfile.avatarUrl);
+          await persistUserProfileToCloud();
+          renderProfileUI();
+          await syncMyProfileIntoActiveRoom();
+          showToast(`Profile updated to ${userProfile.displayName}!`, 'success');
+        } else if (manualToast) {
+          await persistUserProfileToCloud();
+          await syncMyProfileIntoActiveRoom();
+          showToast('Profile is up to date!', 'info');
+        }
+      } catch (err) {
+        if (manualToast) showToast('Synced local profile state.', 'info');
+      } finally {
+        if (syncIcon) setTimeout(() => syncIcon.classList.remove('animate-spin'), 450);
+      }
+    };
+
+    // Push updated displayName, avatarUrl, and provider badge directly into active room state
+    async function syncMyProfileIntoActiveRoom() {
+      if (!activeRoomCode || !roomState || !currentUserId) return;
+      const myPlayer = roomState.players.find((p) => p.id === currentUserId);
+      if (!myPlayer) return;
+
+      const needsRoomPatch =
+        myPlayer.name !== userProfile.displayName ||
+        myPlayer.avatarUrl !== userProfile.avatarUrl ||
+        myPlayer.provider !== userProfile.provider;
+
+      if (needsRoomPatch && userProfile.displayName) {
+        const updatedPlayers = roomState.players.map((p) =>
+          p.id === currentUserId
+            ? {
+                ...p,
+                name: userProfile.displayName,
+                avatarUrl: userProfile.avatarUrl || getDefaultAvatar(userProfile.displayName, userProfile.provider),
+                provider: userProfile.provider || 'guest'
+              }
+            : p
+        );
+        await patchRoom(activeRoomCode, { players: updatedPlayers });
+      }
+    }
+
+    // =========================================================================
+    // 2. GOOGLE & DISCORD SIGN-IN HANDLERS
+    // =========================================================================
+    window.signInWithGoogle = async function () {
+      if (!useCloudSync || !auth) {
+        showToast('Add your Firebase config to enable live Google Sign-In, or play as Guest below!', 'info');
+        toggleSetupModal(true);
+        return;
+      }
+      try {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        const result = await signInWithPopup(auth, provider);
+        const user = result.user;
+
+        userProfile = {
+          uid: user.uid,
+          displayName: user.displayName || 'Google Player',
+          avatarUrl: user.photoURL || getDefaultAvatar(user.displayName, 'google'),
+          provider: 'google',
+          discordAccessToken: null,
+          updatedAt: Date.now()
+        };
+        currentUserId = user.uid;
+        sessionStorage.setItem('cameo_player_name', userProfile.displayName);
+        sessionStorage.setItem('cameo_avatar_url', userProfile.avatarUrl);
+        sessionStorage.setItem('cameo_auth_provider', 'google');
+
+        await persistUserProfileToCloud();
+        renderProfileUI();
+        showToast(`Signed in with Google as ${userProfile.displayName}!`, 'success');
+
+        // If user arrived via ?room=CODE invite link, auto-join immediately!
+        const roomParam = new URLSearchParams(window.location.search).get('room');
+        if (roomParam) {
+          await joinRoomByCode(roomParam.trim().toUpperCase(), userProfile.displayName);
+        }
+      } catch (err) {
+        console.error('Google sign-in error:', err);
+        showToast(err.message || 'Google Sign-In was cancelled or failed.', 'error');
+      }
+    };
+
+    window.signInWithDiscord = async function () {
+      // 1) Primary path: Firebase OIDC Provider ('oidc.discord')
+      if (useCloudSync && auth) {
+        try {
+          const discordProvider = new OAuthProvider('oidc.discord');
+          discordProvider.addScope('identify');
+          discordProvider.addScope('email');
+          const result = await signInWithPopup(auth, discordProvider);
+          const user = result.user;
+          const credential = OAuthProvider.credentialFromResult(result);
+          const accessToken = credential?.accessToken || null;
+
+          let name = user.displayName || 'Discord Player';
+          let avatar = user.photoURL || getDefaultAvatar(name, 'discord');
+
+          // If Discord OAuth access token is returned, fetch highest-res global_name & animated avatar
+          if (accessToken) {
+            sessionStorage.setItem('cameo_discord_token', accessToken);
+            try {
+              const resp = await fetch('https://discord.com/api/users/@me', {
+                headers: { Authorization: `Bearer ${accessToken}` }
+              });
+              if (resp.ok) {
+                const dUser = await resp.json();
+                name = dUser.global_name || dUser.username || name;
+                if (dUser.avatar) {
+                  avatar = `https://cdn.discordapp.com/avatars/${dUser.id}/${dUser.avatar}.${dUser.avatar.startsWith('a_') ? 'gif' : 'png'}?size=128`;
+                }
+              }
+            } catch (_) {}
+          }
+
+          userProfile = {
+            uid: user.uid,
+            displayName: name,
+            avatarUrl: avatar,
+            provider: 'discord',
+            discordAccessToken: accessToken,
+            updatedAt: Date.now()
+          };
+          currentUserId = user.uid;
+          sessionStorage.setItem('cameo_player_name', name);
+          sessionStorage.setItem('cameo_avatar_url', avatar);
+          sessionStorage.setItem('cameo_auth_provider', 'discord');
+
+          await persistUserProfileToCloud();
+          renderProfileUI();
+          showToast(`Signed in with Discord as ${name}!`, 'success');
+
+          const roomParam = new URLSearchParams(window.location.search).get('room');
+          if (roomParam) {
+            await joinRoomByCode(roomParam.trim().toUpperCase(), name);
+          }
+          return;
+        } catch (err) {
+          console.warn('Firebase oidc.discord popup error, falling back to direct Discord OAuth2 Client ID:', err);
+        }
+      }
+
+      // 2) Direct Discord OAuth2 Implicit Grant using hardcoded DEFAULT_DISCORD_CLIENT_ID
+      const clientId = sessionStorage.getItem('cameo_discord_client_id') || DEFAULT_DISCORD_CLIENT_ID;
+      if (clientId) {
+        const redirectUri = encodeURIComponent(window.location.origin + window.location.pathname);
+        const stateParam = encodeURIComponent(new URLSearchParams(window.location.search).get('room') || '');
+        const discordAuthUrl = `https://discord.com/api/oauth2/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${redirectUri}&response_type=token&scope=identify&state=${stateParam}`;
+        window.location.href = discordAuthUrl;
+      } else {
+        toggleSetupModal(true);
+      }
+    };
+
+    // Handle redirect back from Discord OAuth2 implicit flow (#access_token=...)
+    async function checkDiscordHashCallback() {
+      if (!window.location.hash || !window.location.hash.includes('access_token=')) return;
+      const hashParams = new URLSearchParams(window.location.hash.substring(1));
+      const accessToken = hashParams.get('access_token');
+      const stateRoom = hashParams.get('state');
+
+      // Clean hash from URL
+      window.history.replaceState({}, '', window.location.pathname + (stateRoom ? `?room=${encodeURIComponent(stateRoom)}` : ''));
+
+      if (!accessToken) return;
+      try {
+        const resp = await fetch('https://discord.com/api/users/@me', {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        });
+        if (resp.ok) {
+          const dUser = await resp.json();
+          const name = dUser.global_name || dUser.username;
+          const avatar = dUser.avatar
+            ? `https://cdn.discordapp.com/avatars/${dUser.id}/${dUser.avatar}.${dUser.avatar.startsWith('a_') ? 'gif' : 'png'}?size=128`
+            : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(dUser.id) >> 22n) % 6}.png`;
+
+          userProfile = {
+            uid: currentUserId,
+            displayName: name,
+            avatarUrl: avatar,
+            provider: 'discord',
+            discordAccessToken: accessToken,
+            updatedAt: Date.now()
+          };
+          sessionStorage.setItem('cameo_discord_token', accessToken);
+          sessionStorage.setItem('cameo_player_name', name);
+          sessionStorage.setItem('cameo_avatar_url', avatar);
+          sessionStorage.setItem('cameo_auth_provider', 'discord');
+
+          await persistUserProfileToCloud();
+          renderProfileUI();
+          showToast(`Discord profile synced: ${name}!`, 'success');
+        }
+      } catch (e) {
+        console.error('Failed to fetch Discord user profile:', e);
+      }
+    }
+
+    window.handleSignOut = async function () {
+      try {
+        if (useCloudSync && auth) {
+          await signOut(auth);
+          await signInAnonymously(auth);
+          currentUserId = auth.currentUser?.uid || generatePlayerId();
+        }
+      } catch (_) {}
+
+      sessionStorage.removeItem('cameo_player_name');
+      sessionStorage.removeItem('cameo_avatar_url');
+      sessionStorage.removeItem('cameo_auth_provider');
+      sessionStorage.removeItem('cameo_discord_token');
+
+      userProfile = {
+        uid: currentUserId,
+        displayName: '',
+        avatarUrl: '',
+        provider: 'guest',
+        discordAccessToken: null,
+        updatedAt: Date.now()
+      };
+
+      document.getElementById('player-name-input').value = '';
+      renderProfileUI();
+      showToast('Signed out.', 'info');
+    };
+
+    window.saveDiscordClientId = function () {
+      const val = document.getElementById('custom-discord-client-id').value.trim();
+      if (!val) {
+        sessionStorage.removeItem('cameo_discord_client_id');
+        document.getElementById('custom-discord-client-id').value = DEFAULT_DISCORD_CLIENT_ID;
+        showToast('Reset to default Discord Client ID (1323648757052608573).', 'info');
+        return;
+      }
+      sessionStorage.setItem('cameo_discord_client_id', val);
+      showToast('Discord Client ID saved!', 'success');
+    };
+
+    window.copyDiscordRedirectUri = function () {
+      const input = document.getElementById('discord-redirect-uri-display');
+      if (!input) return;
+      input.select();
+      input.setSelectionRange(0, 99999);
+      try {
+        document.execCommand('copy');
+        showToast('Redirect URI copied! Add it in Discord Developer Portal → OAuth2 → Redirects.', 'success');
+      } catch (e) {
+        showToast('Select the Redirect URI box to copy.', 'info');
+      }
+    };
+
+    window.toggleSetupModal = function (open) {
+      const modal = document.getElementById('setup-modal');
+      if (open) modal.classList.remove('hidden');
+      else modal.classList.add('hidden');
+    };
+
+    function renderProfileUI() {
+      const isSignedInOAuth = userProfile.provider === 'google' || userProfile.provider === 'discord';
+      const oauthPanel = document.getElementById('oauth-signin-panel');
+      const authCard = document.getElementById('authenticated-profile-card');
+      const guestNameWrapper = document.getElementById('guest-name-wrapper');
+      const headerPill = document.getElementById('header-profile-pill');
+
+      const avatarSrc = userProfile.avatarUrl || getDefaultAvatar(userProfile.displayName || 'P', userProfile.provider);
+      const badgeLabel = userProfile.provider === 'discord' ? 'DISCORD' : userProfile.provider === 'google' ? 'GOOGLE' : 'GUEST';
+      const badgeColor =
+        userProfile.provider === 'discord'
+          ? 'bg-[#5865F2]/25 text-[#99aab5] border border-[#5865F2]/40'
+          : userProfile.provider === 'google'
+          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+          : 'bg-slate-700 text-slate-300';
+
+      if (isSignedInOAuth && userProfile.displayName) {
+        oauthPanel.classList.add('hidden');
+        authCard.classList.remove('hidden');
+        guestNameWrapper.classList.add('hidden');
+        document.getElementById('player-name-input').value = userProfile.displayName;
+
+        document.getElementById('landing-avatar-img').src = avatarSrc;
+        document.getElementById('landing-username-text').textContent = userProfile.displayName;
+        const lBadge = document.getElementById('landing-provider-badge');
+        lBadge.textContent = badgeLabel;
+        lBadge.className = `px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${badgeColor}`;
+      } else {
+        oauthPanel.classList.remove('hidden');
+        authCard.classList.add('hidden');
+        guestNameWrapper.classList.remove('hidden');
+      }
+
+      if (userProfile.displayName) {
+        headerPill.classList.remove('hidden');
+        headerPill.classList.add('flex');
+        document.getElementById('header-avatar-img').src = avatarSrc;
+        document.getElementById('header-username-text').textContent = userProfile.displayName;
+        const hBadge = document.getElementById('header-provider-badge');
+        hBadge.textContent = badgeLabel;
+        hBadge.className = `text-[10px] px-1.5 py-0.5 rounded font-extrabold uppercase ${badgeColor}`;
+      } else {
+        headerPill.classList.add('hidden');
+        headerPill.classList.remove('flex');
+      }
+    }
+
+    function generatePlayerId() {
+      return 'p_' + Math.random().toString(36).substring(2, 10);
+    }
+
+    function updateConnectionBadge(online, label) {
+      const badge = document.getElementById('connection-badge');
+      const text = document.getElementById('connection-text');
+      badge.classList.remove('hidden');
+      text.textContent = label;
+    }
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    let activeRoomCode = null;
+    let roomUnsubscribe = null;
+    let roomState = null;
+
+    // Client-side ephemeral UI states (private peeks & power selections)
+    let localUiState = {
+      tempRevealedCards: {}, // key: `${playerId}_${cardIdx}` -> card object
+      snapMode: false,
+      powerStep: null, // 'peek_own' | 'spy_opp' | 'blind_own' | 'blind_opp' | 'king_own' | 'king_opp' | 'king_decide'
+      selectedOwnIdx: null,
+      selectedOppId: null,
+      selectedOppIdx: null,
+      botTimer: null
+    };
+
+    // Local fallback store + BroadcastChannel for multi-tab testing without Firebase
+    const localRoomsStore = {};
+    const localChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('cameo_rooms_sync') : null;
+    if (localChannel) {
+      localChannel.onmessage = (event) => {
+        const { type, roomCode, data } = event.data || {};
+        if (type === 'ROOM_UPDATE' && roomCode === activeRoomCode && !useCloudSync) {
+          localRoomsStore[roomCode] = data;
+          onRoomDataUpdated(data);
+        }
+      };
+    }
+
+    // =========================================================================
+    // 3. URL INVITE PARAMETER & WHATSAPP LINK HANDLING
+    // =========================================================================
+    function checkUrlInviteParam() {
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get('room');
+      const savedName = userProfile.displayName || sessionStorage.getItem('cameo_player_name') || '';
+      const savedProvider = sessionStorage.getItem('cameo_auth_provider') || 'guest';
+      const savedAvatar = sessionStorage.getItem('cameo_avatar_url') || '';
+
+      if (savedName) {
+        userProfile.displayName = savedName;
+        userProfile.provider = savedProvider;
+        userProfile.avatarUrl = savedAvatar || getDefaultAvatar(savedName, savedProvider);
+        document.getElementById('player-name-input').value = savedName;
+        renderProfileUI();
+      }
+
+      if (roomParam) {
+        const cleanCode = roomParam.trim().toUpperCase();
+        document.getElementById('invite-detected-banner').classList.remove('hidden');
+        document.getElementById('invite-room-display').textContent = cleanCode;
+        document.getElementById('room-code-input').value = cleanCode;
+        document.getElementById('direct-join-box').classList.remove('hidden');
+        document.getElementById('manual-join-box').classList.add('hidden');
+
+        // Auto-join immediately if the user already has a signed-in profile or saved name
+        if (savedName) {
+          joinRoomByCode(cleanCode, savedName);
+        }
+      }
+    }
+
+    window.clearInviteParam = function () {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('room');
+      window.history.replaceState({}, '', url.toString());
+      document.getElementById('invite-detected-banner').classList.add('hidden');
+      document.getElementById('direct-join-box').classList.add('hidden');
+      document.getElementById('manual-join-box').classList.remove('hidden');
+      document.getElementById('room-code-input').value = '';
+    };
+
+    function buildInviteUrl(roomCode) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', roomCode);
+      return url.toString();
+    }
+
+    function updateShareLinks(roomCode) {
+      const inviteUrl = buildInviteUrl(roomCode);
+      document.getElementById('share-link-input').value = inviteUrl;
+
+      const waText = encodeURIComponent(
+        `🃏 Join my Cameo card game room!\nRoom Code: *${roomCode}*\nTap the link to join instantly:\n${inviteUrl}`
+      );
+      document.getElementById('whatsapp-share-btn').href = `https://wa.me/?text=${waText}`;
+    }
+
+    window.copyInviteLink = function () {
+      const input = document.getElementById('share-link-input');
+      input.select();
+      input.setSelectionRange(0, 99999);
+      try {
+        document.execCommand('copy');
+        showToast('Invite link copied! Paste it in WhatsApp.', 'success');
+      } catch (e) {
+        showToast('Select the link box to copy.', 'info');
+      }
+    };
+
+    // =========================================================================
+    // 4. FIRESTORE / SYNC HELPERS
+    // =========================================================================
+    function getRoomDocRef(roomCode) {
+      return doc(db, 'artifacts', appId, 'public', 'data', 'cameo_rooms', roomCode);
+    }
+
+    async function fetchRoom(roomCode) {
+      if (useCloudSync) {
+        const snap = await getDoc(getRoomDocRef(roomCode));
+        return snap.exists() ? snap.data() : null;
+      } else {
+        return localRoomsStore[roomCode] || null;
+      }
+    }
+
+    async function saveRoom(roomCode, newState) {
+      newState.updatedAt = Date.now();
+      if (useCloudSync) {
+        await setDoc(getRoomDocRef(roomCode), newState);
+      } else {
+        localRoomsStore[roomCode] = JSON.parse(JSON.stringify(newState));
+        if (localChannel) {
+          localChannel.postMessage({ type: 'ROOM_UPDATE', roomCode, data: localRoomsStore[roomCode] });
+        }
+        onRoomDataUpdated(localRoomsStore[roomCode]);
+      }
+    }
+
+    async function patchRoom(roomCode, partialUpdate) {
+      partialUpdate.updatedAt = Date.now();
+      if (useCloudSync) {
+        await updateDoc(getRoomDocRef(roomCode), partialUpdate);
+      } else {
+        const current = localRoomsStore[roomCode];
+        if (!current) return;
+        const merged = { ...current, ...partialUpdate };
+        localRoomsStore[roomCode] = JSON.parse(JSON.stringify(merged));
+        if (localChannel) {
+          localChannel.postMessage({ type: 'ROOM_UPDATE', roomCode, data: localRoomsStore[roomCode] });
+        }
+        onRoomDataUpdated(localRoomsStore[roomCode]);
+      }
+    }
+
+    function subscribeToRoom(roomCode) {
+      if (roomUnsubscribe) {
+        roomUnsubscribe();
+        roomUnsubscribe = null;
+      }
+      if (useCloudSync) {
+        roomUnsubscribe = onSnapshot(
+          getRoomDocRef(roomCode),
+          (snap) => {
+            if (snap.exists()) {
+              onRoomDataUpdated(snap.data());
+            } else {
+              showToast('Room was closed by host.', 'error');
+              leaveRoom();
+            }
+          },
+          (err) => {
+            console.error('Room listener error:', err);
+            showToast('Connection sync interrupted. Retrying...', 'error');
+          }
+        );
+      }
+    }
+
+    // =========================================================================
+    // 5. ROOM CREATION & JOINING FLOW
+    // =========================================================================
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 6; i++) {
+        code += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return code;
+    }
+
+    window.handleCreateRoom = async function () {
+      const nameInput = (userProfile.provider !== 'guest' && userProfile.displayName)
+        ? userProfile.displayName
+        : document.getElementById('player-name-input').value.trim();
+
+      if (!nameInput) {
+        showToast('Sign in with Google/Discord or enter a display name first!', 'error');
+        document.getElementById('player-name-input').focus();
+        return;
+      }
+
+      userProfile.displayName = nameInput;
+      if (!userProfile.avatarUrl) {
+        userProfile.avatarUrl = getDefaultAvatar(nameInput, userProfile.provider);
+      }
+      sessionStorage.setItem('cameo_player_name', nameInput);
+      sessionStorage.setItem('cameo_avatar_url', userProfile.avatarUrl);
+      await persistUserProfileToCloud();
+      renderProfileUI();
+
+      const maxPlayers = parseInt(document.getElementById('max-players-select').value, 10) || 6;
+      const roomCode = generateRoomCode();
+
+      const initialRoom = {
+        roomCode,
+        hostId: currentUserId,
+        maxPlayers,
+        status: 'lobby', // 'lobby' | 'peek' | 'playing' | 'finished'
+        players: [
+          {
+            id: currentUserId,
+            name: nameInput,
+            avatarUrl: userProfile.avatarUrl,
+            provider: userProfile.provider || 'guest',
+            isBot: false,
+            cards: [],
+            peekDone: false,
+            calledCameo: false
+          }
+        ],
+        deck: [],
+        discardPile: [],
+        turnIndex: 0,
+        turnStep: 'draw', // 'draw' | 'action' | 'power'
+        drawnCard: null,
+        cameoCallerId: null,
+        finalTurnsRemaining: 0,
+        lastEvent: `${nameInput} created the room.`
+      };
+
+      activeRoomCode = roomCode;
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', roomCode);
+      window.history.replaceState({}, '', url.toString());
+
+      await saveRoom(roomCode, initialRoom);
+      subscribeToRoom(roomCode);
+      showToast(`Room ${roomCode} created! Share link on WhatsApp.`, 'success');
+    };
+
+    window.handleJoinRoomFromInput = async function () {
+      const nameInput = (userProfile.provider !== 'guest' && userProfile.displayName)
+        ? userProfile.displayName
+        : document.getElementById('player-name-input').value.trim();
+      const codeInput = document.getElementById('room-code-input').value.trim().toUpperCase();
+
+      if (!nameInput) {
+        showToast('Sign in or enter your name to join the room!', 'error');
+        document.getElementById('player-name-input').focus();
+        return;
+      }
+      if (!codeInput || codeInput.length < 4) {
+        showToast('Enter a valid room code.', 'error');
+        return;
+      }
+
+      userProfile.displayName = nameInput;
+      if (!userProfile.avatarUrl) {
+        userProfile.avatarUrl = getDefaultAvatar(nameInput, userProfile.provider);
+      }
+      sessionStorage.setItem('cameo_player_name', nameInput);
+      sessionStorage.setItem('cameo_avatar_url', userProfile.avatarUrl);
+      await persistUserProfileToCloud();
+      renderProfileUI();
+
+      await joinRoomByCode(codeInput, nameInput);
+    };
+
+    async function joinRoomByCode(roomCode, playerName) {
+      const existing = await fetchRoom(roomCode);
+      if (!existing) {
+        showToast(`Room "${roomCode}" not found. Check the invite link!`, 'error');
+        return;
+      }
+
+      const avatarUrl = userProfile.avatarUrl || getDefaultAvatar(playerName, userProfile.provider);
+      const provider = userProfile.provider || 'guest';
+
+      const alreadyIn = existing.players.find((p) => p.id === currentUserId);
+      if (!alreadyIn) {
+        if (existing.status !== 'lobby') {
+          showToast('This game has already started!', 'error');
+          return;
+        }
+        if (existing.players.length >= existing.maxPlayers) {
+          showToast(`Room is full (Max ${existing.maxPlayers} players).`, 'error');
+          return;
+        }
+
+        existing.players.push({
+          id: currentUserId,
+          name: playerName,
+          avatarUrl,
+          provider,
+          isBot: false,
+          cards: [],
+          peekDone: false,
+          calledCameo: false
+        });
+        existing.lastEvent = `${playerName} joined the lobby!`;
+        await saveRoom(roomCode, existing);
+      } else {
+        // Ensure latest profile photo/name is updated on rejoin
+        alreadyIn.name = playerName;
+        alreadyIn.avatarUrl = avatarUrl;
+        alreadyIn.provider = provider;
+        await saveRoom(roomCode, existing);
+      }
+
+      activeRoomCode = roomCode;
+      subscribeToRoom(roomCode);
+      if (!useCloudSync) {
+        onRoomDataUpdated(existing);
+      }
+    }
+
+    window.leaveRoom = function () {
+      if (roomUnsubscribe) {
+        roomUnsubscribe();
+        roomUnsubscribe = null;
+      }
+      clearTimeout(localUiState.botTimer);
+      activeRoomCode = null;
+      roomState = null;
+      localUiState.tempRevealedCards = {};
+      localUiState.snapMode = false;
+      localUiState.powerStep = null;
+
+      clearInviteParam();
+      showView('landing');
+      document.getElementById('leave-room-btn').classList.add('hidden');
+    };
+
+    window.addBotToLobby = async function () {
+      if (!roomState || roomState.hostId !== currentUserId) return;
+      if (roomState.players.length >= roomState.maxPlayers) {
+        showToast('Room is already at max capacity.', 'info');
+        return;
+      }
+      const botNames = ['SkyBot', 'AeroAce', 'JetStream', 'Nimbus', 'Cloud9', 'Vortex', 'Comet'];
+      const used = new Set(roomState.players.map((p) => p.name));
+      const name = botNames.find((n) => !used.has(n)) || `Bot_${roomState.players.length + 1}`;
+
+      const updatedPlayers = [
+        ...roomState.players,
+        {
+          id: 'bot_' + Math.random().toString(36).substring(2, 7),
+          name,
+          avatarUrl: `https://placehold.co/80x80/d97706/ffffff?text=${encodeURIComponent(name.charAt(0))}`,
+          provider: 'bot',
+          isBot: true,
+          cards: [],
+          peekDone: false,
+          calledCameo: false
+        }
+      ];
+      await patchRoom(activeRoomCode, {
+        players: updatedPlayers,
+        lastEvent: `${name} (Bot) added to the table.`
+      });
+    };
+
+    // =========================================================================
+    // 6. DECK & CAMEO CARD GAME ENGINE
+    // =========================================================================
+    function createShuffledDeck(numDecks = 1) {
+      const suits = ['♠', '♥', '♦', '♣'];
+      const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+      let deck = [];
+
+      for (let d = 0; d < numDecks; d++) {
+        for (const suit of suits) {
+          for (const rank of ranks) {
+            deck.push({
+              id: `${d}_${rank}${suit}_${Math.random().toString(36).substring(2, 5)}`,
+              rank,
+              suit,
+              isJoker: false
+            });
+          }
+        }
+        deck.push({ id: `${d}_JOKER1`, rank: 'JOKER', suit: '★', isJoker: true });
+        deck.push({ id: `${d}_JOKER2`, rank: 'JOKER', suit: '☆', isJoker: true });
+      }
+
+      // Fisher-Yates shuffle
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      return deck;
+    }
+
+    function getCardPoints(card) {
+      if (!card) return 0;
+      if (card.isJoker || card.rank === 'JOKER') return 0;
+      if (card.rank === 'A') return 1;
+      if (card.rank === 'K') {
+        return (card.suit === '♥' || card.suit === '♦') ? -1 : 10;
+      }
+      if (card.rank === 'J' || card.rank === 'Q') return 10;
+      return parseInt(card.rank, 10) || 0;
+    }
+
+    function getPowerType(card) {
+      if (!card || card.isJoker) return null;
+      if (card.rank === '7' || card.rank === '8') return 'peek_own';
+      if (card.rank === '9' || card.rank === '10') return 'spy_opp';
+      if (card.rank === 'J' || card.rank === 'Q') return 'blind_swap';
+      if (card.rank === 'K' && (card.suit === '♠' || card.suit === '♣')) return 'king_swap';
+      return null;
+    }
+
+    window.hostStartGame = async function () {
+      if (!roomState || roomState.hostId !== currentUserId) return;
+      if (roomState.players.length < 2) {
+        showToast('Need at least 2 players to start!', 'error');
+        return;
+      }
+
+      // Use 2 decks if 5-8 players so draw pile stays rich
+      const numDecks = roomState.players.length >= 5 ? 2 : 1;
+      const deck = createShuffledDeck(numDecks);
+
+      const dealtPlayers = roomState.players.map((p) => {
+        const hand = [deck.pop(), deck.pop(), deck.pop(), deck.pop()];
+        return {
+          ...p,
+          cards: hand,
+          peekDone: p.isBot ? true : false,
+          calledCameo: false
+        };
+      });
+
+      const firstDiscard = deck.pop();
+
+      await patchRoom(activeRoomCode, {
+        status: 'peek',
+        players: dealtPlayers,
+        deck,
+        discardPile: [firstDiscard],
+        turnIndex: 0,
+        turnStep: 'draw',
+        drawnCard: null,
+        cameoCallerId: null,
+        finalTurnsRemaining: 0,
+        lastEvent: 'Cards dealt! Peek at your bottom 2 cards.'
+      });
+    };
+
+    window.hostRestartRound = async function () {
+      localUiState.tempRevealedCards = {};
+      localUiState.snapMode = false;
+      localUiState.powerStep = null;
+      await hostStartGame();
+    };
+
+    window.returnToLobby = async function () {
+      localUiState.tempRevealedCards = {};
+      localUiState.snapMode = false;
+      localUiState.powerStep = null;
+      if (roomState && roomState.hostId === currentUserId) {
+        const resetPlayers = roomState.players.map((p) => ({
+          ...p,
+          cards: [],
+          peekDone: false,
+          calledCameo: false
+        }));
+        await patchRoom(activeRoomCode, {
+          status: 'lobby',
+          players: resetPlayers,
+          deck: [],
+          discardPile: [],
+          drawnCard: null,
+          cameoCallerId: null,
+          lastEvent: 'Returned to lobby.'
+        });
+      } else {
+        document.getElementById('view-scoreboard').classList.add('hidden');
+      }
+    };
+
+    // =========================================================================
+    // 7. INITIAL PEEK PHASE
+    // =========================================================================
+    window.confirmInitialPeek = async function () {
+      if (!roomState || roomState.status !== 'peek') return;
+      const updatedPlayers = roomState.players.map((p) =>
+        p.id === currentUserId ? { ...p, peekDone: true } : p
+      );
+      const allReady = updatedPlayers.every((p) => p.peekDone);
+
+      await patchRoom(activeRoomCode, {
+        players: updatedPlayers,
+        status: allReady ? 'playing' : 'peek',
+        lastEvent: allReady
+          ? `All players ready! ${updatedPlayers[0].name}'s turn.`
+          : `${getMe().name} finished peeking.`
+      });
+    };
+
+    // =========================================================================
+    // 8. TURN ACTIONS (DRAW, SWAP, DISCARD, POWER CARDS, SNAPPING, CAMEO)
+    // =========================================================================
+    function isMyTurn() {
+      if (!roomState || roomState.status !== 'playing') return false;
+      const currentPlayer = roomState.players[roomState.turnIndex];
+      return currentPlayer && currentPlayer.id === currentUserId;
+    }
+
+    function getMe() {
+      return roomState?.players.find((p) => p.id === currentUserId);
+    }
+
+    function ensureDeckHasCards(deck, discardPile) {
+      if (deck.length > 0) return { deck, discardPile };
+      if (discardPile.length <= 1) return { deck, discardPile };
+      const topCard = discardPile[discardPile.length - 1];
+      const reshuffled = discardPile.slice(0, -1);
+      for (let i = reshuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [reshuffled[i], reshuffled[j]] = [reshuffled[j], reshuffled[i]];
+      }
+      return { deck: reshuffled, discardPile: [topCard] };
+    }
+
+    window.onClickDrawPile = async function () {
+      if (!isMyTurn() || roomState.turnStep !== 'draw') return;
+      localUiState.snapMode = false;
+
+      let { deck, discardPile } = ensureDeckHasCards([...roomState.deck], [...roomState.discardPile]);
+      if (deck.length === 0) {
+        showToast('No cards left in deck!', 'error');
+        return;
+      }
+
+      const drawn = deck.pop();
+      await patchRoom(activeRoomCode, {
+        deck,
+        discardPile,
+        drawnCard: drawn,
+        drawnFrom: 'deck',
+        turnStep: 'action',
+        lastEvent: `${getMe().name} drew a card from the deck.`
+      });
+    };
+
+    window.onClickDiscardPile = async function () {
+      if (!isMyTurn() || roomState.turnStep !== 'draw') return;
+      if (!roomState.discardPile || roomState.discardPile.length === 0) return;
+      localUiState.snapMode = false;
+
+      const discardPile = [...roomState.discardPile];
+      const drawn = discardPile.pop();
+
+      await patchRoom(activeRoomCode, {
+        discardPile,
+        drawnCard: drawn,
+        drawnFrom: 'discard',
+        turnStep: 'action',
+        lastEvent: `${getMe().name} took ${formatCardShort(drawn)} from the discard pile.`
+      });
+    };
+
+    window.discardDrawnCard = async function () {
+      if (!isMyTurn() || roomState.turnStep !== 'action' || !roomState.drawnCard) return;
+      if (roomState.drawnFrom === 'discard') {
+        showToast('Cards taken from the discard pile must be swapped into your hand!', 'error');
+        return;
+      }
+
+      const card = roomState.drawnCard;
+      const discardPile = [...roomState.discardPile, card];
+      const power = getPowerType(card);
+
+      if (power) {
+        // Trigger power card phase for current player
+        localUiState.powerStep = power === 'peek_own' ? 'peek_own'
+          : power === 'spy_opp' ? 'spy_opp'
+          : power === 'blind_swap' ? 'blind_own'
+          : 'king_own';
+        localUiState.selectedOwnIdx = null;
+        localUiState.selectedOppId = null;
+        localUiState.selectedOppIdx = null;
+
+        await patchRoom(activeRoomCode, {
+          discardPile,
+          drawnCard: null,
+          turnStep: 'power',
+          activePower: power,
+          lastEvent: `${getMe().name} discarded ${formatCardShort(card)} and activated its power!`
+        });
+      } else {
+        await advanceToNextTurn(roomState.players, roomState.deck, discardPile, `${getMe().name} discarded ${formatCardShort(card)}.`);
+      }
+    };
+
+    window.swapDrawnWithOwnCard = async function (cardIdx) {
+      if (!isMyTurn() || roomState.turnStep !== 'action' || !roomState.drawnCard) return;
+
+      const me = getMe();
+      if (!me || !me.cards[cardIdx]) return;
+
+      const oldCard = me.cards[cardIdx];
+      const newHand = [...me.cards];
+      newHand[cardIdx] = roomState.drawnCard;
+
+      const updatedPlayers = roomState.players.map((p) =>
+        p.id === currentUserId ? { ...p, cards: newHand } : p
+      );
+      const discardPile = [...roomState.discardPile, oldCard];
+
+      // Clear any stale temp reveal on that slot
+      delete localUiState.tempRevealedCards[`${currentUserId}_${cardIdx}`];
+
+      await advanceToNextTurn(
+        updatedPlayers,
+        roomState.deck,
+        discardPile,
+        `${me.name} swapped a card and discarded ${formatCardShort(oldCard)}.`
+      );
+    };
+
+    // =========================================================================
+    // 9. POWER CARD INTERACTIONS
+    // =========================================================================
+    window.handlePowerCardClick = async function (targetPlayerId, cardIdx) {
+      if (!isMyTurn() || roomState.turnStep !== 'power') return;
+
+      const step = localUiState.powerStep;
+
+      // 1) 7 or 8: Peek 1 of own cards
+      if (step === 'peek_own') {
+        if (targetPlayerId !== currentUserId) {
+          showToast('Tap one of YOUR OWN face-down cards to peek.', 'info');
+          return;
+        }
+        const card = getMe().cards[cardIdx];
+        localUiState.tempRevealedCards[`${currentUserId}_${cardIdx}`] = card;
+        localUiState.powerStep = 'done_peek';
+        renderGameView();
+        showToast(`Peeked at your card: ${formatCardShort(card)}`, 'success');
+        return;
+      }
+
+      // 2) 9 or 10: Spy 1 of opponent's cards
+      if (step === 'spy_opp') {
+        if (targetPlayerId === currentUserId) {
+          showToast("Tap an OPPONENT'S face-down card to spy!", 'info');
+          return;
+        }
+        const opp = roomState.players.find((p) => p.id === targetPlayerId);
+        const card = opp.cards[cardIdx];
+        localUiState.tempRevealedCards[`${targetPlayerId}_${cardIdx}`] = card;
+        localUiState.powerStep = 'done_peek';
+        renderGameView();
+        showToast(`Spied on ${opp.name}'s card: ${formatCardShort(card)}`, 'success');
+        return;
+      }
+
+      // 3) Jack / Queen: Blind Swap (Step 1: Own card -> Step 2: Opponent card)
+      if (step === 'blind_own') {
+        if (targetPlayerId !== currentUserId) {
+          showToast('First select one of YOUR cards to swap.', 'info');
+          return;
+        }
+        localUiState.selectedOwnIdx = cardIdx;
+        localUiState.powerStep = 'blind_opp';
+        renderGameView();
+        return;
+      }
+
+      if (step === 'blind_opp') {
+        if (targetPlayerId === currentUserId) {
+          localUiState.selectedOwnIdx = cardIdx;
+          renderGameView();
+          return;
+        }
+        await executeCardSwap(
+          currentUserId,
+          localUiState.selectedOwnIdx,
+          targetPlayerId,
+          cardIdx,
+          true
+        );
+        return;
+      }
+
+      // 4) Black King: Look & Swap (Step 1: Peek Own -> Step 2: Peek Opp -> Step 3: Decide Swap/Keep)
+      if (step === 'king_own') {
+        if (targetPlayerId !== currentUserId) {
+          showToast('Step 1: Tap one of YOUR OWN cards to inspect.', 'info');
+          return;
+        }
+        const card = getMe().cards[cardIdx];
+        localUiState.selectedOwnIdx = cardIdx;
+        localUiState.tempRevealedCards[`${currentUserId}_${cardIdx}`] = card;
+        localUiState.powerStep = 'king_opp';
+        renderGameView();
+        return;
+      }
+
+      if (step === 'king_opp') {
+        if (targetPlayerId === currentUserId) {
+          showToast("Step 2: Now tap an OPPONENT'S card to inspect.", 'info');
+          return;
+        }
+        const opp = roomState.players.find((p) => p.id === targetPlayerId);
+        const card = opp.cards[cardIdx];
+        localUiState.selectedOppId = targetPlayerId;
+        localUiState.selectedOppIdx = cardIdx;
+        localUiState.tempRevealedCards[`${targetPlayerId}_${cardIdx}`] = card;
+        localUiState.powerStep = 'king_decide';
+        renderGameView();
+      }
+    };
+
+    window.finishPowerWithoutSwap = async function () {
+      localUiState.tempRevealedCards = {};
+      localUiState.powerStep = null;
+      await advanceToNextTurn(
+        roomState.players,
+        roomState.deck,
+        roomState.discardPile,
+        `${getMe().name} finished using their power card.`
+      );
+    };
+
+    window.confirmKingSwap = async function () {
+      await executeCardSwap(
+        currentUserId,
+        localUiState.selectedOwnIdx,
+        localUiState.selectedOppId,
+        localUiState.selectedOppIdx,
+        false
+      );
+    };
+
+    async function executeCardSwap(myId, myIdx, oppId, oppIdx, isBlind) {
+      const me = roomState.players.find((p) => p.id === myId);
+      const opp = roomState.players.find((p) => p.id === oppId);
+      if (!me || !opp) return;
+
+      const myNewCards = [...me.cards];
+      const oppNewCards = [...opp.cards];
+      const temp = myNewCards[myIdx];
+      myNewCards[myIdx] = oppNewCards[oppIdx];
+      oppNewCards[oppIdx] = temp;
+
+      const updatedPlayers = roomState.players.map((p) => {
+        if (p.id === myId) return { ...p, cards: myNewCards };
+        if (p.id === oppId) return { ...p, cards: oppNewCards };
+        return p;
+      });
+
+      localUiState.tempRevealedCards = {};
+      localUiState.powerStep = null;
+
+      await advanceToNextTurn(
+        updatedPlayers,
+        roomState.deck,
+        roomState.discardPile,
+        `${me.name} ${isBlind ? 'blind-swapped' : 'swapped'} a card with ${opp.name}!`
+      );
+    }
+
+    // =========================================================================
+    // 10. SNAPPING (MATCHING TOP DISCARD RANK) & CALLING CAMEO
+    // =========================================================================
+    window.toggleSnapMode = function () {
+      if (!roomState || roomState.status !== 'playing') return;
+      const me = getMe();
+      if (me?.calledCameo) {
+        showToast('Your hand is locked because you called Cameo!', 'info');
+        return;
+      }
+      if (!roomState.discardPile || roomState.discardPile.length === 0) {
+        showToast('Discard pile is empty!', 'info');
+        return;
+      }
+      localUiState.snapMode = !localUiState.snapMode;
+      renderGameView();
+    };
+
+    window.attemptSnapCard = async function (cardIdx) {
+      if (!roomState || roomState.status !== 'playing') return;
+      const me = getMe();
+      if (!me || me.calledCameo) return;
+
+      const topDiscard = roomState.discardPile[roomState.discardPile.length - 1];
+      const targetCard = me.cards[cardIdx];
+      if (!topDiscard || !targetCard) return;
+
+      localUiState.snapMode = false;
+
+      if (targetCard.rank === topDiscard.rank) {
+        // Successful snap! Remove card permanently from player's hand
+        const newHand = me.cards.filter((_, idx) => idx !== cardIdx);
+        const updatedPlayers = roomState.players.map((p) =>
+          p.id === currentUserId ? { ...p, cards: newHand } : p
+        );
+        const newDiscard = [...roomState.discardPile, targetCard];
+
+        // Shift temp reveals
+        localUiState.tempRevealedCards = {};
+
+        showToast(`⚡ SNAP! Matched ${formatCardShort(targetCard)}!`, 'success');
+        await patchRoom(activeRoomCode, {
+          players: updatedPlayers,
+          discardPile: newDiscard,
+          lastEvent: `⚡ ${me.name} snapped a matching ${formatCardShort(targetCard)}!`
+        });
+      } else {
+        // Wrong snap -> Draw a +1 face-down penalty card!
+        let { deck, discardPile } = ensureDeckHasCards([...roomState.deck], [...roomState.discardPile]);
+        if (deck.length > 0) {
+          const penaltyCard = deck.pop();
+          const newHand = [...me.cards, penaltyCard];
+          const updatedPlayers = roomState.players.map((p) =>
+            p.id === currentUserId ? { ...p, cards: newHand } : p
+          );
+          showToast(`❌ Wrong snap! That was ${formatCardShort(targetCard)}. +1 penalty card added.`, 'error');
+          await patchRoom(activeRoomCode, {
+            players: updatedPlayers,
+            deck,
+            discardPile,
+            lastEvent: `❌ ${me.name} missed a snap and took a penalty card!`
+          });
+        }
+      }
+    };
+
+    window.callCameo = async function () {
+      if (!isMyTurn() || roomState.turnStep !== 'draw') return;
+      if (roomState.cameoCallerId) {
+        showToast('Cameo has already been called this round!', 'info');
+        return;
+      }
+
+      const me = getMe();
+      const updatedPlayers = roomState.players.map((p) =>
+        p.id === currentUserId ? { ...p, calledCameo: true } : p
+      );
+
+      const remainingPlayers = roomState.players.length - 1;
+      const nextIdx = (roomState.turnIndex + 1) % roomState.players.length;
+
+      await patchRoom(activeRoomCode, {
+        players: updatedPlayers,
+        cameoCallerId: currentUserId,
+        finalTurnsRemaining: remainingPlayers,
+        turnIndex: nextIdx,
+        turnStep: 'draw',
+        drawnCard: null,
+        lastEvent: `🔥 ${me.name} called CAMEO! Everyone else gets 1 final turn!`
+      });
+    };
+
+    async function advanceToNextTurn(players, deck, discardPile, eventMessage) {
+      let finalTurns = roomState.finalTurnsRemaining || 0;
+      if (roomState.cameoCallerId) {
+        finalTurns -= 1;
+        if (finalTurns <= 0) {
+          // End of round! Reveal all scores
+          await patchRoom(activeRoomCode, {
+            players,
+            deck,
+            discardPile,
+            drawnCard: null,
+            turnStep: 'draw',
+            status: 'finished',
+            lastEvent: 'Round complete! Revealing all hands...'
+          });
+          return;
+        }
+      }
+
+      let nextIdx = (roomState.turnIndex + 1) % players.length;
+      // Skip the player who called Cameo if somehow reached
+      if (players[nextIdx].id === roomState.cameoCallerId) {
+        await patchRoom(activeRoomCode, {
+          players,
+          deck,
+          discardPile,
+          drawnCard: null,
+          turnStep: 'draw',
+          status: 'finished',
+          lastEvent: 'Round complete! Revealing all hands...'
+        });
+        return;
+      }
+
+      await patchRoom(activeRoomCode, {
+        players,
+        deck,
+        discardPile,
+        drawnCard: null,
+        turnIndex: nextIdx,
+        turnStep: 'draw',
+        finalTurnsRemaining: finalTurns,
+        lastEvent: `${eventMessage} Next: ${players[nextIdx].name}.`
+      });
+    }
+
+    // =========================================================================
+    // 11. PRACTICE BOT AI TURN EXECUTION (Host drives bots automatically)
+    // =========================================================================
+    function scheduleBotTurnIfNeeded() {
+      clearTimeout(localUiState.botTimer);
+      if (!roomState || roomState.status !== 'playing') return;
+      if (roomState.hostId !== currentUserId) return;
+
+      const activePlayer = roomState.players[roomState.turnIndex];
+      if (!activePlayer || !activePlayer.isBot) return;
+
+      localUiState.botTimer = setTimeout(async () => {
+        if (!roomState || roomState.status !== 'playing') return;
+        const bot = roomState.players[roomState.turnIndex];
+        if (!bot || !bot.isBot) return;
+
+        // Bot logic: check if it wants to call Cameo (if score <= 5 and no caller yet)
+        const botScore = bot.cards.reduce((sum, c) => sum + getCardPoints(c), 0);
+        if (!roomState.cameoCallerId && botScore <= 4 && Math.random() < 0.45) {
+          const updatedPlayers = roomState.players.map((p) =>
+            p.id === bot.id ? { ...p, calledCameo: true } : p
+          );
+          const nextIdx = (roomState.turnIndex + 1) % roomState.players.length;
+          await patchRoom(activeRoomCode, {
+            players: updatedPlayers,
+            cameoCallerId: bot.id,
+            finalTurnsRemaining: roomState.players.length - 1,
+            turnIndex: nextIdx,
+            turnStep: 'draw',
+            drawnCard: null,
+            lastEvent: `🔥 ${bot.name} called CAMEO! Final round!`
+          });
+          return;
+        }
+
+        // Draw from deck
+        let { deck, discardPile } = ensureDeckHasCards([...roomState.deck], [...roomState.discardPile]);
+        if (deck.length === 0) return;
+        const drawn = deck.pop();
+        const drawnPts = getCardPoints(drawn);
+
+        // Find highest point card in bot's hand
+        let highestIdx = 0;
+        let highestPts = -99;
+        bot.cards.forEach((c, idx) => {
+          const pts = getCardPoints(c);
+          if (pts > highestPts) {
+            highestPts = pts;
+            highestIdx = idx;
+          }
+        });
+
+        if (drawnPts < highestPts && bot.cards.length > 0) {
+          const oldCard = bot.cards[highestIdx];
+          const newHand = [...bot.cards];
+          newHand[highestIdx] = drawn;
+          const updatedPlayers = roomState.players.map((p) =>
+            p.id === bot.id ? { ...p, cards: newHand } : p
+          );
+          discardPile.push(oldCard);
+          await advanceToNextTurn(
+            updatedPlayers,
+            deck,
+            discardPile,
+            `${bot.name} swapped a card and discarded ${formatCardShort(oldCard)}.`
+          );
+        } else {
+          discardPile.push(drawn);
+          await advanceToNextTurn(
+            roomState.players,
+            deck,
+            discardPile,
+            `${bot.name} drew and discarded ${formatCardShort(drawn)}.`
+          );
+        }
+      }, 1400);
+    }
+
+    // =========================================================================
+    // 12. UI RENDERING ENGINE
+    // =========================================================================
+    function showView(viewName) {
+      document.getElementById('view-landing').classList.add('hidden');
+      document.getElementById('view-lobby').classList.add('hidden');
+      document.getElementById('view-game').classList.add('hidden');
+      document.getElementById('view-scoreboard').classList.add('hidden');
+
+      if (viewName === 'landing') document.getElementById('view-landing').classList.remove('hidden');
+      if (viewName === 'lobby') document.getElementById('view-lobby').classList.remove('hidden');
+      if (viewName === 'game') document.getElementById('view-game').classList.remove('hidden');
+    }
+
+    function onRoomDataUpdated(data) {
+      roomState = data;
+      document.getElementById('leave-room-btn').classList.remove('hidden');
+
+      if (data.status === 'lobby') {
+        showView('lobby');
+        renderLobbyView();
+      } else if (data.status === 'peek' || data.status === 'playing') {
+        showView('game');
+        renderGameView();
+        scheduleBotTurnIfNeeded();
+      } else if (data.status === 'finished') {
+        showView('game');
+        renderGameView();
+        renderScoreboardView();
+      }
+    }
+
+    function renderLobbyView() {
+      const isHost = roomState.hostId === currentUserId;
+      document.getElementById('lobby-room-code').textContent = roomState.roomCode;
+      document.getElementById('lobby-player-count').textContent = `${roomState.players.length} / ${roomState.maxPlayers}`;
+      document.getElementById('lobby-deck-info').textContent =
+        roomState.players.length >= 5 ? '2 Decks + 4 Jokers' : '1 Deck + 2 Jokers';
+
+      updateShareLinks(roomState.roomCode);
+
+      const listEl = document.getElementById('lobby-players-list');
+      listEl.innerHTML = '';
+      roomState.players.forEach((player, idx) => {
+        const isMe = player.id === currentUserId;
+        const isRoomHost = player.id === roomState.hostId;
+        const pAvatar = player.avatarUrl || getDefaultAvatar(player.name, player.provider);
+        const pBadge = player.provider === 'discord'
+          ? '<span class="px-1.5 py-0.5 rounded bg-[#5865F2]/25 text-[#99aab5] text-[9px] font-black uppercase">Discord</span>'
+          : player.provider === 'google'
+          ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-black uppercase">Google</span>'
+          : '';
+
+        const card = document.createElement('div');
+        card.className = `flex items-center justify-between p-3 rounded-2xl border ${
+          isMe ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-slate-950/70 border-slate-800'
+        }`;
+        card.innerHTML = `
+          <div class="flex items-center gap-2.5 min-w-0">
+            <img src="${escapeHtml(pAvatar)}" onerror="this.src='https://placehold.co/64x64/1e293b/ffffff?text=${idx + 1}'" alt="${escapeHtml(player.name)}" class="w-9 h-9 rounded-full object-cover border border-slate-700 shrink-0" />
+            <div class="truncate">
+              <div class="flex items-center gap-1.5">
+                <p class="text-sm font-bold text-white truncate">
+                  ${escapeHtml(player.name)} ${isMe ? '<span class="text-emerald-400 text-xs">(You)</span>' : ''}
+                </p>
+                ${pBadge}
+              </div>
+              <p class="text-[11px] text-slate-400">${player.isBot ? 'Practice Bot' : 'Ready'}</p>
+            </div>
+          </div>
+          ${isRoomHost ? '<span class="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-extrabold uppercase">Host</span>' : ''}
+        `;
+        listEl.appendChild(card);
+      });
+
+      const hostControls = document.getElementById('host-controls');
+      const guestBanner = document.getElementById('guest-waiting-banner');
+      const addBotBtn = document.getElementById('add-bot-btn');
+      const startBtn = document.getElementById('start-game-btn');
+
+      if (isHost) {
+        hostControls.classList.remove('hidden');
+        guestBanner.classList.add('hidden');
+        addBotBtn.classList.remove('hidden');
+        document.getElementById('host-max-label').textContent = roomState.maxPlayers;
+
+        if (roomState.players.length >= 2) {
+          startBtn.disabled = false;
+          startBtn.textContent = `Start Game (${roomState.players.length} Players) →`;
+        } else {
+          startBtn.disabled = true;
+          startBtn.textContent = 'Waiting for at least 1 friend to join...';
+        }
+      } else {
+        hostControls.classList.add('hidden');
+        guestBanner.classList.remove('hidden');
+        addBotBtn.classList.add('hidden');
+      }
+    }
+
+    function renderGameView() {
+      const me = getMe();
+      if (!me) return;
+
+      document.getElementById('game-room-badge').textContent = roomState.roomCode;
+      const activePlayer = roomState.players[roomState.turnIndex];
+      const myTurn = isMyTurn();
+
+      // Update Top Status Bar
+      const pill = document.getElementById('turn-indicator-pill');
+      const instr = document.getElementById('game-instruction-text');
+
+      if (roomState.status === 'peek') {
+        pill.textContent = 'Initial Peek';
+        pill.className = 'px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30';
+        instr.textContent = me.peekDone
+          ? 'Waiting for other players to finish peeking...'
+          : 'Memorize your bottom 2 cards highlighted below, then click "I Memorized Them".';
+      } else if (roomState.status === 'playing') {
+        if (localUiState.snapMode) {
+          pill.textContent = '⚡ SNAP MODE';
+          pill.className = 'px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse';
+          instr.textContent = 'Tap one of YOUR cards that matches the top discard card rank!';
+        } else if (myTurn) {
+          pill.textContent = 'YOUR TURN';
+          pill.className = 'px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+          if (roomState.turnStep === 'draw') {
+            instr.textContent = 'Draw from the Deck, take the Discard card, or Call Cameo!';
+          } else if (roomState.turnStep === 'action') {
+            instr.textContent = 'Tap one of your cards to SWAP, or discard the drawn card.';
+          } else if (roomState.turnStep === 'power') {
+            instr.textContent = getPowerInstructionText();
+          }
+        } else {
+          pill.textContent = `${activePlayer?.name}'s Turn`;
+          pill.className = 'px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700';
+          instr.textContent = roomState.lastEvent || `Waiting for ${activePlayer?.name}...`;
+        }
+      }
+
+      // Render Opponents
+      const oppContainer = document.getElementById('opponents-container');
+      oppContainer.innerHTML = '';
+      roomState.players.forEach((player, pIdx) => {
+        if (player.id === currentUserId) return;
+        const isTheirTurn = roomState.status === 'playing' && roomState.turnIndex === pIdx;
+        const canTargetOpp = myTurn && roomState.turnStep === 'power' &&
+          (localUiState.powerStep === 'spy_opp' || localUiState.powerStep === 'blind_opp' || localUiState.powerStep === 'king_opp');
+
+        const oppCard = document.createElement('div');
+        oppCard.className = `p-3 rounded-2xl border transition ${
+          isTheirTurn
+            ? 'bg-slate-900 border-emerald-500/60 shadow-lg shadow-emerald-500/10'
+            : 'bg-slate-900/75 border-slate-800'
+        }`;
+
+        let cardsHtml = '';
+        player.cards.forEach((c, cIdx) => {
+          const revealKey = `${player.id}_${cIdx}`;
+          const revealedCard = roomState.status === 'finished' ? c : localUiState.tempRevealedCards[revealKey];
+          const clickableClass = canTargetOpp ? 'cursor-pointer card-glow hover:scale-105' : '';
+
+          if (revealedCard) {
+            cardsHtml += renderMiniFaceUpCard(revealedCard, clickableClass, `handlePowerCardClick('${player.id}', ${cIdx})`);
+          } else {
+            cardsHtml += `
+              <div onclick="${canTargetOpp ? `handlePowerCardClick('${player.id}', ${cIdx})` : ''}"
+                class="w-10 h-14 sm:w-11 sm:h-16 rounded-lg card-back flex flex-col items-center justify-center text-[10px] font-bold text-amber-200 transition ${clickableClass}">
+                <span class="text-[9px] leading-none">🎄</span>
+                <span>${cIdx + 1}</span>
+              </div>
+            `;
+          }
+        });
+
+        oppCard.innerHTML = `
+          <div class="flex items-center justify-between gap-1.5 mb-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <img src="${escapeHtml(player.avatarUrl || getDefaultAvatar(player.name, player.provider))}" onerror="this.src='https://placehold.co/48x48/1e293b/ffffff?text=P'" alt="" class="w-5 h-5 rounded-full object-cover border border-slate-700 shrink-0" />
+              <span class="text-xs font-bold text-white truncate">${escapeHtml(player.name)}</span>
+            </div>
+            ${player.calledCameo
+              ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-black">CAMEO</span>'
+              : isTheirTurn
+              ? '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>'
+              : ''}
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-1.5">
+            ${cardsHtml}
+          </div>
+        `;
+        oppContainer.appendChild(oppCard);
+      });
+
+      // Render Center Piles
+      const drawBtn = document.getElementById('draw-pile-btn');
+      const discardBtn = document.getElementById('discard-pile-btn');
+      const deckCountLabel = document.getElementById('deck-count-label');
+      deckCountLabel.textContent = roomState.deck?.length ?? 0;
+
+      const canDraw = myTurn && roomState.turnStep === 'draw' && !me.calledCameo;
+      drawBtn.disabled = !canDraw;
+      if (canDraw) drawBtn.classList.add('card-glow');
+      else drawBtn.classList.remove('card-glow');
+
+      const topDiscard = roomState.discardPile?.[roomState.discardPile.length - 1];
+      if (topDiscard) {
+        discardBtn.disabled = !canDraw;
+        const isTopRed = topDiscard.suit === '♥' || topDiscard.suit === '♦';
+        const cardVariantClass = topDiscard.isJoker
+          ? 'card-front-joker'
+          : isTopRed
+          ? 'card-front-red'
+          : '';
+        discardBtn.className = `w-20 h-28 sm:w-24 sm:h-36 rounded-2xl card-front ${cardVariantClass} flex flex-col justify-between p-2.5 shadow-xl transition disabled:cursor-not-allowed ${
+          canDraw ? 'hover:scale-105 ring-2 ring-amber-400/70' : ''
+        }`;
+        discardBtn.innerHTML = renderCardInnerHtml(topDiscard);
+      } else {
+        discardBtn.disabled = true;
+        discardBtn.className = 'w-20 h-28 sm:w-24 sm:h-36 rounded-2xl border-2 border-dashed border-amber-400/40 bg-slate-950/40 flex flex-col items-center justify-center';
+        discardBtn.innerHTML = '<span class="text-xs text-amber-200/60 font-semibold">Empty</span>';
+      }
+
+      // Render Drawn Card Staging Area (Only visible to active player)
+      const drawnStage = document.getElementById('drawn-card-stage');
+      const drawnVisual = document.getElementById('drawn-card-visual');
+      if (myTurn && roomState.turnStep === 'action' && roomState.drawnCard) {
+        const isDrawnRed = roomState.drawnCard.suit === '♥' || roomState.drawnCard.suit === '♦';
+        const drawnVariant = roomState.drawnCard.isJoker
+          ? 'card-front-joker'
+          : isDrawnRed
+          ? 'card-front-red'
+          : '';
+        drawnStage.classList.remove('hidden');
+        drawnStage.classList.add('flex');
+        drawnVisual.className = `w-20 h-28 sm:w-24 sm:h-36 rounded-2xl card-front ${drawnVariant} flex flex-col justify-between p-2.5 shadow-2xl ring-4 ring-amber-400/60`;
+        drawnVisual.innerHTML = renderCardInnerHtml(roomState.drawnCard);
+      } else {
+        drawnStage.classList.add('hidden');
+        drawnStage.classList.remove('flex');
+      }
+
+      // Render Contextual Center Controls
+      const controlsEl = document.getElementById('center-action-controls');
+      controlsEl.innerHTML = '';
+
+      if (roomState.status === 'peek' && !me.peekDone) {
+        controlsEl.innerHTML = `
+          <button onclick="confirmInitialPeek()" class="px-5 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg transition active:scale-95">
+            ✓ I Memorized My Bottom 2 Cards
+          </button>
+        `;
+      } else if (myTurn && roomState.turnStep === 'action' && roomState.drawnCard) {
+        const power = getPowerType(roomState.drawnCard);
+        const powerLabel = power ? ` (${formatPowerName(power)})` : '';
+        if (roomState.drawnFrom === 'deck') {
+          controlsEl.innerHTML = `
+            <button onclick="discardDrawnCard()" class="px-4 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white font-extrabold text-xs sm:text-sm shadow-lg transition active:scale-95">
+              Discard Card${powerLabel}
+            </button>
+          `;
+        } else {
+          controlsEl.innerHTML = `
+            <span class="text-xs font-semibold text-amber-300 bg-amber-500/10 px-3 py-1.5 rounded-xl border border-amber-500/30">
+              Tap one of your cards below to swap with this discard card
+            </span>
+          `;
+        }
+      } else if (myTurn && roomState.turnStep === 'power') {
+        if (localUiState.powerStep === 'done_peek') {
+          controlsEl.innerHTML = `
+            <button onclick="finishPowerWithoutSwap()" class="px-5 py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg transition active:scale-95">
+              Done Looking (End Turn)
+            </button>
+          `;
+        } else if (localUiState.powerStep === 'king_decide') {
+          controlsEl.innerHTML = `
+            <button onclick="confirmKingSwap()" class="px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg transition active:scale-95">
+              ⇄ Swap These Two Cards
+            </button>
+            <button onclick="finishPowerWithoutSwap()" class="px-4 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs sm:text-sm border border-slate-600 transition active:scale-95">
+              Keep As Is
+            </button>
+          `;
+        }
+      }
+
+      // Render My Hand & Controls
+      document.getElementById('my-player-label').textContent = `${me.name} (You)`;
+      document.getElementById('my-hand-avatar').src = me.avatarUrl || userProfile.avatarUrl || getDefaultAvatar(me.name, me.provider);
+      const myProviderTag = document.getElementById('my-provider-tag');
+      if (me.provider === 'discord' || me.provider === 'google') {
+        myProviderTag.textContent = me.provider.toUpperCase();
+        myProviderTag.classList.remove('hidden');
+      } else {
+        myProviderTag.classList.add('hidden');
+      }
+
+      const lockedBadge = document.getElementById('my-cameo-locked-badge');
+      const cameoBtn = document.getElementById('call-cameo-btn');
+      const snapBtn = document.getElementById('snap-mode-btn');
+
+      if (me.calledCameo) {
+        lockedBadge.classList.remove('hidden');
+        cameoBtn.disabled = true;
+        snapBtn.disabled = true;
+      } else {
+        lockedBadge.classList.add('hidden');
+        cameoBtn.disabled = !(myTurn && roomState.turnStep === 'draw' && !roomState.cameoCallerId);
+        snapBtn.disabled = !(roomState.status === 'playing' && roomState.discardPile?.length > 0);
+      }
+
+      if (localUiState.snapMode) {
+        snapBtn.classList.add('ring-2', 'ring-amber-400', 'bg-amber-500/30');
+        snapBtn.textContent = '✕ Cancel Snap';
+      } else {
+        snapBtn.classList.remove('ring-2', 'ring-amber-400', 'bg-amber-500/30');
+        snapBtn.textContent = '⚡ Snap Match';
+      }
+
+      const myGrid = document.getElementById('my-cards-grid');
+      myGrid.innerHTML = '';
+
+      me.cards.forEach((card, idx) => {
+        // Bottom 2 cards in a 2x2 grid are indices 2 and 3
+        const isInitialPeekCard = roomState.status === 'peek' && !me.peekDone && (idx === 2 || idx === 3);
+        const tempCard = localUiState.tempRevealedCards[`${currentUserId}_${idx}`];
+        const showFace = roomState.status === 'finished' || isInitialPeekCard || Boolean(tempCard);
+
+        const canSwapHere = myTurn && roomState.turnStep === 'action' && roomState.drawnCard;
+        const canPowerOwnHere = myTurn && roomState.turnStep === 'power' &&
+          (localUiState.powerStep === 'peek_own' || localUiState.powerStep === 'blind_own' || localUiState.powerStep === 'king_own');
+        const isSelectedOwn = localUiState.selectedOwnIdx === idx &&
+          (localUiState.powerStep === 'blind_opp' || localUiState.powerStep === 'king_opp' || localUiState.powerStep === 'king_decide');
+
+        const isInteractive = localUiState.snapMode || canSwapHere || canPowerOwnHere;
+
+        const btn = document.createElement('button');
+        btn.disabled = !isInteractive;
+        btn.onclick = () => {
+          if (localUiState.snapMode) attemptSnapCard(idx);
+          else if (canSwapHere) swapDrawnWithOwnCard(idx);
+          else if (canPowerOwnHere) handlePowerCardClick(currentUserId, idx);
+        };
+
+        let highlightClass = '';
+        if (localUiState.snapMode) highlightClass = 'card-snap-target cursor-pointer';
+        else if (canSwapHere || canPowerOwnHere) highlightClass = 'card-glow cursor-pointer';
+        else if (isSelectedOwn) highlightClass = 'ring-4 ring-emerald-400 -translate-y-2';
+
+        if (showFace) {
+          const displayCard = tempCard || card;
+          const isCardRed = displayCard.suit === '♥' || displayCard.suit === '♦';
+          const frontVariant = displayCard.isJoker
+            ? 'card-front-joker'
+            : isCardRed
+            ? 'card-front-red'
+            : '';
+          btn.className = `w-full sm:w-24 h-28 sm:h-36 rounded-2xl card-front ${frontVariant} flex flex-col justify-between p-2.5 shadow-lg transition ${highlightClass}`;
+          btn.innerHTML = renderCardInnerHtml(displayCard, isInitialPeekCard ? 'PEEK' : null);
+        } else {
+          btn.className = `w-full sm:w-24 h-28 sm:h-36 rounded-2xl card-back flex flex-col items-center justify-center shadow-lg transition ${highlightClass}`;
+          btn.innerHTML = `
+            <span class="text-sm leading-none mb-0.5">🎁</span>
+            <span class="text-xs font-extrabold text-amber-200">#${idx + 1}</span>
+            <span class="text-[10px] text-amber-100/75 mt-0.5">${idx < 2 ? 'Top' : 'Bottom'}</span>
+          `;
+        }
+
+        myGrid.appendChild(btn);
+      });
+    }
+
+    function renderScoreboardView() {
+      const boardModal = document.getElementById('view-scoreboard');
+      const wasHidden = boardModal.classList.contains('hidden');
+      boardModal.classList.remove('hidden');
+      if (wasHidden) {
+        triggerHolidayWinCelebration();
+      }
+
+      const scoredPlayers = roomState.players
+        .map((p) => ({
+          ...p,
+          totalScore: p.cards.reduce((sum, c) => sum + getCardPoints(c), 0)
+        }))
+        .sort((a, b) => a.totalScore - b.totalScore);
+
+      const winner = scoredPlayers[0];
+      document.getElementById('winner-headline').textContent = `🏆 ${winner.name} Wins with ${winner.totalScore} pts!`;
+      document.getElementById('winner-subtext').textContent =
+        winner.id === roomState.cameoCallerId
+          ? `${winner.name} called Cameo and had the lowest score!`
+          : `Lowest total score wins the round.`;
+
+      const listEl = document.getElementById('scoreboard-list');
+      listEl.innerHTML = '';
+
+      scoredPlayers.forEach((p, rankIdx) => {
+        const row = document.createElement('div');
+        row.className = `p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
+          rankIdx === 0
+            ? 'bg-emerald-500/15 border-emerald-500/40'
+            : 'bg-slate-950/80 border-slate-800'
+        }`;
+
+        const cardsMini = p.cards
+          .map((c) => {
+            const isRed = c.suit === '♥' || c.suit === '♦';
+            return `<span class="px-2 py-1 rounded-lg bg-white text-xs font-extrabold ${
+              isRed ? 'text-rose-600' : 'text-slate-900'
+            }">${c.isJoker ? '★JOKER' : c.rank + c.suit}</span>`;
+          })
+          .join('');
+
+        row.innerHTML = `
+          <div class="flex items-center gap-3">
+            <span class="w-7 h-7 rounded-full ${
+              rankIdx === 0 ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'
+            } font-black text-xs flex items-center justify-center shrink-0">
+              ${rankIdx + 1}
+            </span>
+            <img src="${escapeHtml(p.avatarUrl || getDefaultAvatar(p.name, p.provider))}" onerror="this.src='https://placehold.co/64x64/1e293b/ffffff?text=P'" alt="" class="w-9 h-9 rounded-full object-cover border border-slate-700 shrink-0" />
+            <div>
+              <p class="font-bold text-sm text-white">
+                ${escapeHtml(p.name)}
+                ${p.id === roomState.cameoCallerId ? '<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">Called Cameo</span>' : ''}
+              </p>
+              <div class="flex flex-wrap gap-1 mt-1.5">${cardsMini}</div>
+            </div>
+          </div>
+          <div class="text-right">
+            <span class="text-xl font-black ${rankIdx === 0 ? 'text-emerald-400' : 'text-white'}">${p.totalScore}</span>
+            <span class="text-xs text-slate-400 block">pts</span>
+          </div>
+        `;
+        listEl.appendChild(row);
+      });
+
+      const playAgainBtn = document.getElementById('play-again-btn');
+      if (roomState.hostId === currentUserId) {
+        playAgainBtn.classList.remove('hidden');
+      } else {
+        playAgainBtn.classList.add('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 13. CARD FORMATTING & HELPER UTILITIES (CHRISTMAS EDITION)
+    // =========================================================================
+    function getHolidayCardEmblem(card) {
+      if (card.isJoker) return '🎅';
+      if (card.rank === 'K') return card.suit === '♥' || card.suit === '♦' ? '🎅' : '👑';
+      if (card.rank === 'Q') return '🤶';
+      if (card.rank === 'J') return '🧝';
+      if (card.rank === 'A') return '⭐';
+      return card.suit;
+    }
+
+    function renderCardInnerHtml(card, badgeText = null) {
+      if (card.isJoker) {
+        return `
+          <div class="flex justify-between items-center w-full text-rose-600 font-black text-xs">
+            <span>🎄</span>
+            <span class="px-1.5 py-0.2 rounded bg-emerald-700 text-amber-200 text-[9px]">0 PTS</span>
+          </div>
+          <div class="flex flex-col items-center justify-center leading-tight">
+            <span class="text-2xl sm:text-3xl">🎅</span>
+            <span class="font-black text-[11px] sm:text-xs text-emerald-800 tracking-tight uppercase mt-0.5">Santa Joker</span>
+          </div>
+          <div class="flex justify-between items-center w-full text-[10px] font-black text-amber-700">
+            <span>❄</span>
+            <span>★</span>
+          </div>
+        `;
+      }
+      const isRed = card.suit === '♥' || card.suit === '♦';
+      const colorClass = isRed ? 'text-rose-600' : 'text-emerald-950';
+      const pts = getCardPoints(card);
+      const centerEmblem = getHolidayCardEmblem(card);
+      const isRoyalOrAce = ['A', 'J', 'Q', 'K'].includes(card.rank);
+      const cornerIcon = isRed ? '❄' : '🎄';
+
+      return `
+        <div class="flex justify-between items-center w-full ${colorClass} font-black text-sm sm:text-base leading-none">
+          <span>${card.rank}${card.suit}</span>
+          <span class="text-[11px]">${cornerIcon}</span>
+        </div>
+        <div class="flex flex-col items-center justify-center leading-none my-auto">
+          <span class="text-2xl sm:text-3xl ${colorClass}">${centerEmblem}</span>
+          ${isRoyalOrAce ? `<span class="text-[9px] font-extrabold uppercase tracking-wider ${isRed ? 'text-rose-700' : 'text-emerald-800'} mt-0.5">${card.rank === 'K' && isRed ? 'Santa King' : card.rank === 'K' ? 'Nutcracker' : card.rank === 'Q' ? 'Mrs. Claus' : card.rank === 'J' ? 'Holiday Elf' : 'North Star'}</span>` : ''}
+        </div>
+        <div class="flex justify-between items-center w-full">
+          <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded ${pts < 0 ? 'bg-emerald-700 text-amber-200' : 'bg-amber-200/80 text-slate-800'}">${pts}pt</span>
+          ${badgeText ? `<span class="text-[9px] font-black text-rose-600">${badgeText}</span>` : `<span class="${colorClass} font-black text-xs">${card.rank}</span>`}
+        </div>
+      `;
+    }
+
+    function renderMiniFaceUpCard(card, extraClass, onclickAttr) {
+      const isRed = card.suit === '♥' || card.suit === '♦';
+      const colorClass = card.isJoker ? 'text-emerald-800' : isRed ? 'text-rose-600' : 'text-emerald-950';
+      const frontVariant = card.isJoker ? 'card-front-joker' : isRed ? 'card-front-red' : '';
+      return `
+        <div onclick="${onclickAttr}" class="w-10 h-14 sm:w-11 sm:h-16 rounded-lg card-front ${frontVariant} flex flex-col items-center justify-center p-1 font-black text-xs ${colorClass} ${extraClass}">
+          <span>${card.isJoker ? '🎅' : card.rank}</span>
+          <span>${card.isJoker ? '0pt' : card.suit}</span>
+        </div>
+      `;
+    }
+
+    function formatCardShort(card) {
+      if (!card) return '';
+      return card.isJoker ? '🎅 Santa Joker (0)' : `${card.rank}${card.suit}`;
+    }
+
+    // =========================================================================
+    // 14. CHRISTMAS SNOWFALL & WIN CELEBRATION ENGINE
+    // =========================================================================
+    let festiveEnabled = true;
+    let snowParticles = [];
+    let celebrationParticles = [];
+
+    function initChristmasSnow() {
+      const canvas = document.getElementById('christmas-snow-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+
+      function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
+      resizeCanvas();
+      window.addEventListener('resize', resizeCanvas);
+
+      const flakeCount = Math.min(65, Math.max(28, Math.floor(window.innerWidth / 22)));
+      snowParticles = Array.from({ length: flakeCount }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: Math.random() * 2.6 + 1.2,
+        speedY: Math.random() * 0.85 + 0.35,
+        drift: Math.random() * 0.6 - 0.3,
+        phase: Math.random() * Math.PI * 2,
+        opacity: Math.random() * 0.55 + 0.25
+      }));
+
+      function animateSnow() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        if (festiveEnabled) {
+          // Gentle falling snowflakes
+          for (const f of snowParticles) {
+            f.y += f.speedY;
+            f.phase += 0.015;
+            f.x += Math.sin(f.phase) * 0.4 + f.drift;
+
+            if (f.y > canvas.height + 6) {
+              f.y = -6;
+              f.x = Math.random() * canvas.width;
+            }
+            if (f.x > canvas.width + 6) f.x = -6;
+            if (f.x < -6) f.x = canvas.width + 6;
+
+            ctx.beginPath();
+            ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 255, 255, ${f.opacity})`;
+            ctx.fill();
+          }
+
+          // Holiday confetti burst when a round finishes
+          for (let i = celebrationParticles.length - 1; i >= 0; i--) {
+            const p = celebrationParticles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.12;
+            p.life -= 0.012;
+            if (p.life <= 0) {
+              celebrationParticles.splice(i, 1);
+              continue;
+            }
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, p.life);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(p.x, p.y, p.size, p.size * 0.6);
+            ctx.restore();
+          }
+        }
+
+        requestAnimationFrame(animateSnow);
+      }
+      animateSnow();
+    }
+
+    function triggerHolidayWinCelebration() {
+      if (!festiveEnabled) return;
+      const colors = ['#ef4444', '#22c55e', '#fbbf24', '#ffffff', '#f59e0b'];
+      const cx = window.innerWidth / 2;
+      const cy = window.innerHeight * 0.35;
+      for (let i = 0; i < 85; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = Math.random() * 6 + 2;
+        celebrationParticles.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 3,
+          size: Math.random() * 7 + 4,
+          color: colors[i % colors.length],
+          life: 1.0
+        });
+      }
+    }
+
+    window.toggleChristmasDecorations = function () {
+      festiveEnabled = !festiveEnabled;
+      const btn = document.getElementById('toggle-festive-btn');
+      const garland = document.getElementById('holiday-garland-bar');
+      if (btn) {
+        btn.textContent = festiveEnabled ? '❄️ Snow: ON' : '❄️ Snow: OFF';
+      }
+      if (garland) {
+        garland.style.display = festiveEnabled ? 'flex' : 'none';
+      }
+    };
+
+    // Start the app on load
+    window.addEventListener('load', () => {
+      initChristmasSnow();
+      initBackend();
+    });
+  </script>
+</body>
+</html>

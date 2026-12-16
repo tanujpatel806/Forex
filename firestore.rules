@@ -1,0 +1,207 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Validation Helpers (Anti-Update-Gap) ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 30 &&
+             data.provider in ['google', 'discord'] &&
+             (!('avatarUrl' in data) || data.avatarUrl == null || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
+             (!('discordId' in data) || data.discordId == null || (data.discordId is string && data.discordId.size() <= 64)) &&
+             (!('discordUsername' in data) || data.discordUsername == null || (data.discordUsername is string && data.discordUsername.size() <= 40)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRoom(data) {
+      return data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 12 && data.roomCode.matches('^[A-Z0-9]+$') &&
+             data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 8 && data.memberUids[0] is string &&
+             data.maxPlayers is int && data.maxPlayers >= 4 && data.maxPlayers <= 8 &&
+             data.status in ['lobby', 'peek', 'playing', 'finished'] &&
+             data.players is list && data.players.size() >= 1 && data.players.size() <= 8 && data.players[0] is map &&
+             data.deck is list && data.deck.size() <= 112 && (data.deck.size() == 0 || data.deck[0] is map) &&
+             data.discardPile is list && data.discardPile.size() <= 112 && (data.discardPile.size() == 0 || data.discardPile[0] is map) &&
+             data.turnIndex is int && data.turnIndex >= 0 && data.turnIndex <= 7 &&
+             data.turnStep in ['draw', 'action', 'power'] &&
+             data.finalTurnsRemaining is int && data.finalTurnsRemaining >= 0 && data.finalTurnsRemaining <= 8 &&
+             data.lastEvent is string && data.lastEvent.size() <= 200 &&
+             (!('drawnCard' in data) || data.drawnCard == null || data.drawnCard is map) &&
+             (!('drawnFrom' in data) || data.drawnFrom == null || data.drawnFrom in ['deck', 'discard']) &&
+             (!('activePower' in data) || data.activePower == null || data.activePower in ['peek_own', 'spy_opp', 'blind_swap', 'king_swap']) &&
+             (!('cameoCallerId' in data) || data.cameoCallerId == null || (data.cameoCallerId is string && data.cameoCallerId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTournamentStanding(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 30 &&
+             data.provider in ['google', 'discord'] &&
+             (!('avatarUrl' in data) || data.avatarUrl == null || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
+             data.wins is int && data.wins >= 0 && data.wins <= 100000 &&
+             data.gamesPlayed is int && data.gamesPlayed >= data.wins && data.gamesPlayed <= 100000 &&
+             data.tournamentPoints is int && data.tournamentPoints >= 0 && data.tournamentPoints <= 10000000 &&
+             data.bestHandScore is int && data.bestHandScore >= -8 && data.bestHandScore <= 100 &&
+             data.bestSingleRoundPoints is int && data.bestSingleRoundPoints >= 0 && data.bestSingleRoundPoints <= 500 &&
+             data.winStreak is int && data.winStreak >= 0 && data.winStreak <= 1000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'provider', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'avatarUrl', 'provider', 'discordId', 'discordUsername', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'provider', 'discordId', 'discordUsername', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // --- Collection: /rooms/{roomCode} ---
+    match /rooms/{roomCode} {
+      // Single-document lookup: non-existent check, room members, or open lobby join by invite code
+      allow get: if isSignedIn() &&
+                    isValidId(roomCode) &&
+                    (resource == null || request.auth.uid in existing().memberUids || existing().status == 'lobby');
+
+      // List queries strictly scoped to rooms where the caller is a member
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      // Create: Authenticated host creates a new lobby room
+      allow create: if isSignedIn() &&
+                       isValidId(roomCode) &&
+                       incoming().roomCode == roomCode &&
+                       incoming().hostId == request.auth.uid &&
+                       incoming().status == 'lobby' &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().memberUids[0] == request.auth.uid &&
+                       incoming().keys().hasAll(['roomCode', 'hostId', 'memberUids', 'maxPlayers', 'status', 'players', 'deck', 'discardPile', 'turnIndex', 'turnStep', 'finalTurnsRemaining', 'lastEvent', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['roomCode', 'hostId', 'memberUids', 'maxPlayers', 'status', 'players', 'deck', 'discardPile', 'turnIndex', 'turnStep', 'drawnCard', 'drawnFrom', 'activePower', 'cameoCallerId', 'finalTurnsRemaining', 'lastEvent', 'createdAt', 'updatedAt']) &&
+                       isValidRoom(incoming());
+
+      // Action-Based Updates wrapped by isValidRoom(incoming())
+      allow update: if isSignedIn() &&
+                       isValidId(roomCode) &&
+                       isValidRoom(incoming()) &&
+                       incoming().roomCode == existing().roomCode &&
+                       incoming().hostId == existing().hostId &&
+                       incoming().maxPlayers == existing().maxPlayers &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: New player joins an open lobby
+                         (
+                           existing().status == 'lobby' &&
+                           incoming().status == 'lobby' &&
+                           !(request.auth.uid in existing().memberUids) &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                           incoming().players.size() <= existing().maxPlayers &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'players', 'lastEvent', 'updatedAt'])
+                         ) ||
+                         // Action 2: Member updates profile or leaves lobby
+                         (
+                           existing().status == 'lobby' &&
+                           incoming().status == 'lobby' &&
+                           request.auth.uid in existing().memberUids &&
+                           incoming().players.size() <= existing().maxPlayers &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'players', 'lastEvent', 'updatedAt'])
+                         ) ||
+                         // Action 3: Host starts the game from lobby
+                         (
+                           existing().status == 'lobby' &&
+                           incoming().status == 'peek' &&
+                           request.auth.uid == existing().hostId &&
+                           incoming().memberUids == existing().memberUids &&
+                           incoming().players.size() >= 2 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['players', 'status', 'deck', 'discardPile', 'turnIndex', 'turnStep', 'drawnCard', 'drawnFrom', 'activePower', 'cameoCallerId', 'finalTurnsRemaining', 'lastEvent', 'updatedAt'])
+                         ) ||
+                         // Action 4: Active gameplay mutations during peek or playing phases
+                         (
+                           (existing().status == 'peek' || existing().status == 'playing') &&
+                           request.auth.uid in existing().memberUids &&
+                           incoming().memberUids == existing().memberUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['players', 'status', 'deck', 'discardPile', 'turnIndex', 'turnStep', 'drawnCard', 'drawnFrom', 'activePower', 'cameoCallerId', 'finalTurnsRemaining', 'lastEvent', 'updatedAt'])
+                         ) ||
+                         // Action 5: Host resets a finished round back to lobby or starts a new round
+                         (
+                           existing().status == 'finished' &&
+                           (incoming().status == 'lobby' || incoming().status == 'peek') &&
+                           request.auth.uid == existing().hostId &&
+                           incoming().memberUids == existing().memberUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['players', 'status', 'deck', 'discardPile', 'turnIndex', 'turnStep', 'drawnCard', 'drawnFrom', 'activePower', 'cameoCallerId', 'finalTurnsRemaining', 'lastEvent', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(roomCode) && existing().hostId == request.auth.uid;
+    }
+
+    // --- Collection: /leaderboard/{userId} ---
+    match /leaderboard/{userId} {
+      // Signed-in players can read public tournament standings (no PII stored)
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 100;
+
+      // Each authenticated player can create only their own tournament entry
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'provider', 'wins', 'gamesPlayed', 'tournamentPoints', 'bestHandScore', 'bestSingleRoundPoints', 'winStreak', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'avatarUrl', 'provider', 'wins', 'gamesPlayed', 'tournamentPoints', 'bestHandScore', 'bestSingleRoundPoints', 'winStreak', 'createdAt', 'updatedAt']) &&
+                       isValidTournamentStanding(incoming());
+
+      // Owner can update their own standing with monotonic stats and immutable userId/createdAt
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidTournamentStanding(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().wins >= existing().wins &&
+                       incoming().gamesPlayed >= existing().gamesPlayed &&
+                       incoming().tournamentPoints >= existing().tournamentPoints &&
+                       incoming().bestSingleRoundPoints >= existing().bestSingleRoundPoints &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'provider', 'wins', 'gamesPlayed', 'tournamentPoints', 'bestHandScore', 'bestSingleRoundPoints', 'winStreak', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+  }
+}
