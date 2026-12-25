@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.TrendingUp
@@ -96,6 +98,8 @@ fun ConvertScreen(
     amountText: String,
     evaluatedAmount: Double,
     exchangeRate: Double?,
+    liveMarketRate: Double? = exchangeRate,
+    customRateOverride: Double? = null,
     feePercent: Double,
     status: RatesStatus,
     lastUpdatedText: String,
@@ -109,6 +113,9 @@ fun ConvertScreen(
     onOpenToPicker: () -> Unit,
     onSelectFeePercent: (Double) -> Unit,
     onOpenCustomFee: () -> Unit,
+    onOpenCustomRate: () -> Unit = {},
+    onClearCustomRate: () -> Unit = {},
+    onOpenDataSources: () -> Unit = {},
     onRefresh: () -> Unit,
     onOpenTrendsTab: () -> Unit,
     onToast: (String) -> Unit
@@ -174,6 +181,17 @@ fun ConvertScreen(
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         LiveStatusBadge(status = status)
+                        IconButton(
+                            onClick = onOpenDataSources,
+                            modifier = Modifier.testTag("data_sources_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "Data sources and disclaimer",
+                                tint = FxTextSecondary,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
                         IconButton(
                             onClick = onRefresh,
                             enabled = status !is RatesStatus.Loading,
@@ -437,67 +455,169 @@ fun ConvertScreen(
                 }
             }
 
-            // Unit Rate & Inverse Strip
+            // Unit Rate, Custom Override & Inverse Strip
             item(key = "rate_strip") {
-                Row(
+                val isCustomRate = customRateOverride != null && fromCode != toCode
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(FxSurfaceElevated.copy(alpha = 0.85f))
-                        .border(1.dp, FxBorder, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = if (exchangeRate != null) {
-                                "1 $fromCode = ${CurrencyFormatter.formatRate(exchangeRate)} $toCode"
-                            } else {
-                                "Mid-market rate unavailable"
-                            },
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FxTextPrimary,
-                            modifier = Modifier.testTag("unit_rate_text")
+                        .border(
+                            1.dp,
+                            if (isCustomRate) FxCyan.copy(alpha = 0.55f) else FxBorder,
+                            RoundedCornerShape(16.dp)
                         )
-                        if (inverseRate != null) {
-                            Text(
-                                text = "Inverse: 1 $toCode = ${CurrencyFormatter.formatRate(inverseRate)} $fromCode",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
-                                color = FxTextMuted
-                            )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (isCustomRate) {
+                                    Text(
+                                        text = "CUSTOM",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = FxOnAccent,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(FxCyan)
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                                Text(
+                                    text = if (exchangeRate != null) {
+                                        "1 $fromCode = ${CurrencyFormatter.formatRate(exchangeRate)} $toCode"
+                                    } else {
+                                        "Mid-market rate unavailable"
+                                    },
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isCustomRate) FxCyan else FxTextPrimary,
+                                    modifier = Modifier.testTag("unit_rate_text")
+                                )
+                            }
+                            if (isCustomRate && liveMarketRate != null && liveMarketRate > 0.0) {
+                                val diffPct = ((customRateOverride!! - liveMarketRate) / liveMarketRate) * 100.0
+                                val sign = if (diffPct >= 0) "+" else ""
+                                Text(
+                                    text = "Live: ${CurrencyFormatter.formatRate(liveMarketRate)} ($sign${CurrencyFormatter.formatAmount(diffPct, 2)}%)",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    color = FxTextMuted
+                                )
+                            } else if (inverseRate != null) {
+                                Text(
+                                    text = "Inverse: 1 $toCode = ${CurrencyFormatter.formatRate(inverseRate)} $fromCode",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 11.sp,
+                                    color = FxTextMuted
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        // Toggle Inline Calculator Keypad
+                        Surface(
+                            onClick = { showKeypad = !showKeypad },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (showKeypad) FxEmerald else FxSurfaceHighlight,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .border(1.dp, if (showKeypad) FxEmerald else FxBorderStrong, RoundedCornerShape(12.dp))
+                                .testTag("toggle_keypad_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Calculate,
+                                    contentDescription = "Toggle calculator keypad",
+                                    tint = if (showKeypad) FxOnAccent else FxTextPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (showKeypad) "Hide" else "Calc",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (showKeypad) FxOnAccent else FxTextPrimary
+                                )
+                            }
                         }
                     }
 
-                    // Toggle Inline Calculator Keypad
-                    Surface(
-                        onClick = { showKeypad = !showKeypad },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (showKeypad) FxEmerald else FxSurfaceHighlight,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .border(1.dp, if (showKeypad) FxEmerald else FxBorderStrong, RoundedCornerShape(12.dp))
-                            .testTag("toggle_keypad_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Surface(
+                            onClick = onOpenCustomRate,
+                            shape = RoundedCornerShape(10.dp),
+                            color = FxCyan.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .weight(1f)
+                                .border(1.dp, FxCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .testTag("edit_custom_rate_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Calculate,
-                                contentDescription = "Toggle calculator keypad",
-                                tint = if (showKeypad) FxOnAccent else FxTextPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = if (showKeypad) "Hide" else "Calc",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (showKeypad) FxOnAccent else FxTextPrimary
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = null,
+                                    tint = FxCyan,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isCustomRate) "Edit Custom Rate" else "Set Official / Custom Rate",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = FxCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (isCustomRate) {
+                            Surface(
+                                onClick = onClearCustomRate,
+                                shape = RoundedCornerShape(10.dp),
+                                color = FxRose.copy(alpha = 0.14f),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .border(1.dp, FxRose.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    .testTag("clear_custom_rate_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Reset",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = FxRose
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -756,6 +876,41 @@ fun ConvertScreen(
                             color = FxTextMuted
                         )
                     }
+                }
+            }
+
+            // Honest Disclaimer & Official INR Reference Footer
+            item(key = "disclaimer_footer") {
+                val involvesInr = fromCode == "INR" || toCode == "INR"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(FxSurface.copy(alpha = 0.85f))
+                        .border(1.dp, FxBorder, RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenDataSources)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("disclaimer_footer_card"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = if (involvesInr) FxAmber else FxTextMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (involvesInr) {
+                            "Indicative mid-market rates (not RBI/FBIL official). Tap for official FBIL & RBI reference links."
+                        } else {
+                            "Indicative mid-market rates for reference only. Tap for data sources & official links."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FxTextMuted,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 

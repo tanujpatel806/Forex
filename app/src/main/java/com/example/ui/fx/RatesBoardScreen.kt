@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -76,6 +77,7 @@ fun RatesBoardScreen(
     onSelectBaseAmount: (String) -> Unit,
     onTogglePin: (String) -> Unit,
     onSelectTargetAndConvert: (String) -> Unit,
+    onOpenDataSources: () -> Unit = {},
     onRefresh: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -307,6 +309,34 @@ fun RatesBoardScreen(
                         isPinned = false,
                         onTogglePin = { onTogglePin(info.code) },
                         onClick = { onSelectTargetAndConvert(info.code) }
+                    )
+                }
+            }
+
+            item(key = "rates_disclaimer") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(FxSurface.copy(alpha = 0.85f))
+                        .border(1.dp, FxBorder, RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenDataSources)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("rates_disclaimer_card"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = FxTextMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Indicative mid-market rates (not RBI/FBIL official). Tap for sources & official links.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FxTextMuted
                     )
                 }
             }

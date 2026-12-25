@@ -23,10 +23,14 @@ data class CurrencyScreenState(
     val timeframe: ChartTimeframe = ChartTimeframe.D30,
     val historyState: HistoryState = HistoryState.Idle,
     val activeTab: AppTab = AppTab.CONVERT,
+    val customRateOverride: Double? = null,
     val toastMessage: String? = null
 ) {
-    val currentRate: Double?
+    val liveMarketRate: Double?
         get() = if (fromCode == toCode) 1.0 else rates[toCode]
+
+    val currentRate: Double?
+        get() = if (fromCode == toCode) 1.0 else (customRateOverride ?: liveMarketRate)
 }
 
 class CurrencyViewModel(
@@ -40,6 +44,7 @@ class CurrencyViewModel(
             val savedAmount = repository.loadSavedAmount()
             val savedFee = repository.loadSavedFeePercent()
             val savedPinned = repository.loadPinnedCodes()
+            val savedCustomRate = repository.loadCustomRateOverride(savedFrom, savedTo)
             val cached = repository.loadCachedSnapshot(savedFrom)
             CurrencyScreenState(
                 fromCode = savedFrom,
@@ -51,7 +56,8 @@ class CurrencyViewModel(
                 availableCodes = (cached?.rates?.keys ?: CurrencyCatalog.getAllKnown().map { it.code }).sorted(),
                 pinnedCodes = savedPinned,
                 status = if (cached != null) RatesStatus.Cached("Cached") else RatesStatus.Loading,
-                lastUpdatedText = cached?.lastUpdateUtc ?: "Connecting..."
+                lastUpdatedText = cached?.lastUpdateUtc ?: "Connecting...",
+                customRateOverride = savedCustomRate
             )
         }
     )
@@ -116,11 +122,14 @@ class CurrencyViewModel(
         val cachedForNewBase = repository.loadCachedSnapshot(clean)
         val instantRates = cachedForNewBase?.rates ?: rebaseInMemory(_state.value.rates, clean)
 
+        val savedCustom = repository.loadCustomRateOverride(clean, _state.value.toCode)
+
         _state.update {
             it.copy(
                 fromCode = clean,
                 rates = instantRates ?: it.rates,
-                status = RatesStatus.Loading
+                status = RatesStatus.Loading,
+                customRateOverride = savedCustom
             )
         }
         persistPrefs()
@@ -131,17 +140,25 @@ class CurrencyViewModel(
     fun selectToCurrency(code: String) {
         val clean = code.uppercase()
         if (clean == _state.value.toCode) return
-        _state.update { it.copy(toCode = clean) }
+        val savedCustom = repository.loadCustomRateOverride(_state.value.fromCode, clean)
+        _state.update {
+            it.copy(
+                toCode = clean,
+                customRateOverride = savedCustom
+            )
+        }
         persistPrefs()
         loadHistory()
     }
 
     fun selectTargetAndOpenConvert(code: String) {
         val clean = code.uppercase()
+        val savedCustom = repository.loadCustomRateOverride(_state.value.fromCode, clean)
         _state.update {
             it.copy(
                 toCode = clean,
-                activeTab = AppTab.CONVERT
+                activeTab = AppTab.CONVERT,
+                customRateOverride = savedCustom
             )
         }
         persistPrefs()
@@ -154,16 +171,48 @@ class CurrencyViewModel(
         val newTo = prev.fromCode
         if (newFrom == newTo) return
         val rebased = rebaseInMemory(prev.rates, newFrom) ?: repository.loadCachedSnapshot(newFrom)?.rates
+        val invertedCustom = prev.customRateOverride
+            ?.takeIf { it > 0.0 }
+            ?.let { 1.0 / it }
+            ?: repository.loadCustomRateOverride(newFrom, newTo)
+        if (prev.customRateOverride != null && invertedCustom != null) {
+            repository.saveCustomRateOverride(newFrom, newTo, invertedCustom)
+        }
         _state.update {
             it.copy(
                 fromCode = newFrom,
                 toCode = newTo,
-                rates = rebased ?: it.rates
+                rates = rebased ?: it.rates,
+                customRateOverride = invertedCustom
             )
         }
         persistPrefs()
         refreshRates(showFeedback = false)
         loadHistory()
+    }
+
+    fun setCustomRateOverride(rate: Double) {
+        val s = _state.value
+        if (s.fromCode == s.toCode) return
+        if (rate <= 0.0 || !rate.isFinite()) return
+        repository.saveCustomRateOverride(s.fromCode, s.toCode, rate)
+        _state.update {
+            it.copy(
+                customRateOverride = rate,
+                toastMessage = "Using custom rate: 1 ${s.fromCode} = ${CurrencyFormatter.formatRate(rate)} ${s.toCode}"
+            )
+        }
+    }
+
+    fun clearCustomRateOverride() {
+        val s = _state.value
+        repository.clearCustomRateOverride(s.fromCode, s.toCode)
+        _state.update {
+            it.copy(
+                customRateOverride = null,
+                toastMessage = "Reset to live mid-market rate"
+            )
+        }
     }
 
     fun setFeePercent(percent: Double) {

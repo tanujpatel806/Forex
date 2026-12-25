@@ -227,6 +227,28 @@ class CurrencyRepository(context: Context) {
         return rawUtc.take(22).ifBlank { "Just now" }
     }
 
+    fun loadCustomRateOverride(fromCode: String, toCode: String): Double? {
+        val key = customRateKey(fromCode, toCode)
+        val raw = prefs.getString(key, null) ?: return null
+        return raw.toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
+    }
+
+    fun saveCustomRateOverride(fromCode: String, toCode: String, rate: Double) {
+        if (rate <= 0.0 || !rate.isFinite()) return
+        prefs.edit()
+            .putString(customRateKey(fromCode, toCode), rate.toString())
+            .apply()
+    }
+
+    fun clearCustomRateOverride(fromCode: String, toCode: String) {
+        prefs.edit()
+            .remove(customRateKey(fromCode, toCode))
+            .apply()
+    }
+
+    private fun customRateKey(fromCode: String, toCode: String) =
+        "custom_rate_${fromCode.uppercase(Locale.US)}_${toCode.uppercase(Locale.US)}"
+
     private fun cacheKey(base: String) = "rates_cache_${base.uppercase(Locale.US)}"
 
     private companion object {

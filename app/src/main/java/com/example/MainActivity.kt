@@ -55,6 +55,8 @@ import com.example.currency.CurrencyViewModel
 import com.example.ui.fx.ConvertScreen
 import com.example.ui.fx.CurrencyPickerSheet
 import com.example.ui.fx.CustomFeeDialog
+import com.example.ui.fx.CustomRateOverrideDialog
+import com.example.ui.fx.DataSourcesDialog
 import com.example.ui.fx.FxAtmosphereBackground
 import com.example.ui.fx.RatesBoardScreen
 import com.example.ui.fx.TrendsScreen
@@ -99,6 +101,8 @@ private fun FxPulseApp() {
     val state by vm.state.collectAsStateWithLifecycle()
     var activePicker by remember { mutableStateOf<PickerTarget?>(null) }
     var showCustomFeeDialog by remember { mutableStateOf(false) }
+    var showCustomRateDialog by remember { mutableStateOf(false) }
+    var showDataSourcesDialog by remember { mutableStateOf(false) }
 
     BackHandler(enabled = state.activeTab != AppTab.CONVERT) {
         vm.selectTab(AppTab.CONVERT)
@@ -167,6 +171,8 @@ private fun FxPulseApp() {
                             amountText = state.amountText,
                             evaluatedAmount = state.evaluatedAmount,
                             exchangeRate = state.currentRate,
+                            liveMarketRate = state.liveMarketRate,
+                            customRateOverride = state.customRateOverride,
                             feePercent = state.feePercent,
                             status = state.status,
                             lastUpdatedText = state.lastUpdatedText,
@@ -180,6 +186,9 @@ private fun FxPulseApp() {
                             onOpenToPicker = { activePicker = PickerTarget.TO },
                             onSelectFeePercent = { vm.setFeePercent(it) },
                             onOpenCustomFee = { showCustomFeeDialog = true },
+                            onOpenCustomRate = { showCustomRateDialog = true },
+                            onClearCustomRate = { vm.clearCustomRateOverride() },
+                            onOpenDataSources = { showDataSourcesDialog = true },
                             onRefresh = { vm.refreshRates(showFeedback = true) },
                             onOpenTrendsTab = { vm.selectTab(AppTab.TRENDS) },
                             onToast = { vm.showToast(it) }
@@ -198,6 +207,7 @@ private fun FxPulseApp() {
                             onSelectBaseAmount = { vm.setAmountText(it) },
                             onTogglePin = { vm.togglePin(it) },
                             onSelectTargetAndConvert = { vm.selectTargetAndOpenConvert(it) },
+                            onOpenDataSources = { showDataSourcesDialog = true },
                             onRefresh = { vm.refreshRates(showFeedback = true) }
                         )
                     }
@@ -268,6 +278,28 @@ private fun FxPulseApp() {
                 currentFeePercent = state.feePercent,
                 onApply = { vm.setFeePercent(it) },
                 onDismiss = { showCustomFeeDialog = false }
+            )
+        }
+
+        // Custom Rate Override Dialog
+        if (showCustomRateDialog) {
+            CustomRateOverrideDialog(
+                fromCode = state.fromCode,
+                toCode = state.toCode,
+                liveRate = state.liveMarketRate,
+                currentCustomRate = state.customRateOverride,
+                onApply = { vm.setCustomRateOverride(it) },
+                onResetToLive = { vm.clearCustomRateOverride() },
+                onDismiss = { showCustomRateDialog = false }
+            )
+        }
+
+        // Data Sources & Official Reference Links Dialog
+        if (showDataSourcesDialog) {
+            DataSourcesDialog(
+                lastUpdatedText = state.lastUpdatedText,
+                onToast = { vm.showToast(it) },
+                onDismiss = { showDataSourcesDialog = false }
             )
         }
     }
