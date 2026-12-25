@@ -5,7 +5,12 @@ import kotlin.random.Random
 object CameoGameEngine {
 
     private val ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-    private val BOT_NAMES = listOf("DasherBot", "CometAce", "Frosty7", "TinselKing", "Blitzen", "Snowdrift", "Starlight")
+    val BOT_NAMES = listOf("DasherBot", "CometAce", "Frosty7", "TinselKing", "Blitzen", "Snowdrift", "Starlight")
+
+    fun botIdFor(name: String): String {
+        val slug = name.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "_").trim('_').take(64)
+        return slug.ifBlank { "holiday_bot" }
+    }
 
     fun generateRoomCode(): String = buildString {
         repeat(6) {

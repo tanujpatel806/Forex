@@ -22,9 +22,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,15 +56,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.auth.DiscordAuthManager
 import com.example.data.CameoRoom
+import com.example.data.InviteLinkManager
 import com.example.data.TournamentStanding
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.ui.components.AvatarCircle
+import com.example.ui.components.copyToClipboard
 import com.example.ui.theme.DiscordBlurple
 import com.example.ui.theme.HolidayEmerald
 import com.example.ui.theme.HolidayEmeraldDark
@@ -382,7 +388,7 @@ fun HomeScreen(
                     HorizontalDivider(color = SlateBorder)
 
                     Text(
-                        text = "OR JOIN WITH ROOM CODE",
+                        text = "OR JOIN WITH ROOM CODE OR HTTPS INVITE LINK",
                         style = MaterialTheme.typography.labelSmall,
                         color = SlateMutedText
                     )
@@ -394,8 +400,8 @@ fun HomeScreen(
                     ) {
                         OutlinedTextField(
                             value = roomCodeInput,
-                            onValueChange = { roomCodeInput = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(8) },
-                            placeholder = { Text("ABC123", fontFamily = JetBrainsMonoFontFamily, color = SlateMutedText) },
+                            onValueChange = { roomCodeInput = InviteLinkManager.extractRoomCodeFromInput(it) },
+                            placeholder = { Text("ABC123 or paste invite link", fontFamily = JetBrainsMonoFontFamily, color = SlateMutedText) },
                             singleLine = true,
                             textStyle = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
@@ -424,6 +430,92 @@ fun HomeScreen(
                         ) {
                             Text("Join", fontWeight = FontWeight.ExtraBold)
                         }
+                    }
+                }
+            }
+
+            // Direct App Download & Separate Share Link Card
+            val appDownloadUrl = remember { InviteLinkManager.getAppDownloadUrl(context) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(SlateSurface.copy(alpha = 0.90f))
+                    .border(1.dp, SlateBorder, RoundedCornerShape(22.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "DOWNLOAD OR SHARE THE APP DIRECTLY",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HolidayGoldText
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(WinterNightBg)
+                        .border(1.dp, SlateBorder, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = appDownloadUrl,
+                        fontSize = 11.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = HolidayEmerald,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            copyToClipboard(context, "Cameo App Download Link", appDownloadUrl)
+                            onToast("App download link copied!", false)
+                        },
+                        modifier = Modifier.testTag("home_copy_download_link_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy direct app download link",
+                            tint = HolidayGoldText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            if (!InviteLinkManager.openExternalHttpsUrl(context, appDownloadUrl)) {
+                                onToast("Could not open download link", true)
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("home_download_app_button"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, tint = HolidayGold, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Download App", color = SnowWhite, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = {
+                            InviteLinkManager.shareViaWhatsAppOrChooser(
+                                context = context,
+                                message = InviteLinkManager.buildAppDownloadShareMessage(appDownloadUrl),
+                                chooserTitle = "Share Cameo App Download Link"
+                            )
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("home_share_download_link_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DiscordBlurple, contentColor = SnowWhite)
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Share Download", fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }

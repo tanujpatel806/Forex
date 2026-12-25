@@ -55,6 +55,27 @@
                     android:scheme="cameocards"
                     android:host="room" />
             </intent-filter>
+
+            <!-- HTTPS WhatsApp Room Invite Links: https://.../room?code=ABC123 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="ais-pre-exngwwtmslp4cnx3iemkwl-399634237107.asia-east1.run.app"
+                    android:pathPrefix="/room" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="gen-lang-client-0468381270.web.app"
+                    android:pathPrefix="/room" />
+            </intent-filter>
         </activity>
     </application>
 

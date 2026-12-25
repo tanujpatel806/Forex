@@ -128,3 +128,54 @@ enum class LeaderboardSort {
     BEST_HAND
 }
 
+enum class LeaderboardTab {
+    PLAYERS,
+    BOTS
+}
+
+enum class BotLeaderboardSort {
+    WINS,
+    LOSSES,
+    BEST_HAND
+}
+
+@Keep
+@IgnoreExtraProperties
+data class UserDevice(
+    @DocumentId val id: String = "",
+    val deviceId: String = "",
+    val userId: String = "",
+    val deviceLabel: String = "",
+    val provider: String = "google",
+    val discordId: String? = null,
+    val discordUsername: String? = null,
+    val appVersion: String = "1.0",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+    @ServerTimestamp val lastSeenAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class BotStanding(
+    @DocumentId val id: String = "",
+    val botId: String = "",
+    val displayName: String = "",
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val gamesPlayed: Int = 0,
+    val bestHandScore: Int = 99,
+    val lastOutcome: String = "lost", // won | lost
+    val lastHandScore: Int = 0,
+    val lastWinnerName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class BotRoundOutcome(
+    val botId: String,
+    val displayName: String,
+    val wonRound: Boolean,
+    val handScore: Int,
+    val winnerName: String
+)

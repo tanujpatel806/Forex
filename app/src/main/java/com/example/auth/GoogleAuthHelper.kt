@@ -124,13 +124,14 @@ fun onGoogleSignInClicked(
 fun signOutAll(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
+    context: Context? = null,
     onBeforeFirebaseSignOut: () -> Unit = {},
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
         withContext(NonCancellable) {
             onBeforeFirebaseSignOut()
-            DiscordAuthManager.clearDiscordSession()
+            DiscordAuthManager.clearDiscordSession(context)
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {

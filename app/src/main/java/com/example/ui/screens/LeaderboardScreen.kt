@@ -49,7 +49,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.BotLeaderboardSort
+import com.example.data.BotStanding
 import com.example.data.LeaderboardSort
+import com.example.data.LeaderboardTab
 import com.example.data.TournamentStanding
 import com.example.data.UiState
 import com.example.data.UserProfile
@@ -75,6 +78,7 @@ private val BronzeMedal = Color(0xFFD97706)
 @Composable
 fun LeaderboardScreen(
     leaderboardState: UiState<List<TournamentStanding>>,
+    botLeaderboardState: UiState<List<BotStanding>> = UiState.Success(emptyList()),
     currentUserId: String,
     profile: UserProfile,
     isCloudMode: Boolean,
@@ -82,7 +86,9 @@ fun LeaderboardScreen(
     onJoinTournament: () -> Unit,
     onBack: () -> Unit
 ) {
+    var activeTab by remember { mutableStateOf(LeaderboardTab.PLAYERS) }
     var sortBy by remember { mutableStateOf(LeaderboardSort.POINTS) }
+    var botSortBy by remember { mutableStateOf(BotLeaderboardSort.WINS) }
 
     val sortedStandings = remember(leaderboardState, sortBy) {
         val raw = (leaderboardState as? UiState.Success)?.data.orEmpty()
@@ -102,6 +108,27 @@ fun LeaderboardScreen(
                     .thenBy { it.bestHandScore }
                     .thenByDescending { it.wins }
                     .thenByDescending { it.tournamentPoints }
+            )
+        }
+    }
+
+    val sortedBots = remember(botLeaderboardState, botSortBy) {
+        val raw = (botLeaderboardState as? UiState.Success)?.data.orEmpty()
+        when (botSortBy) {
+            BotLeaderboardSort.WINS -> raw.sortedWith(
+                compareByDescending<BotStanding> { it.wins }
+                    .thenBy { it.losses }
+                    .thenBy { if (it.gamesPlayed > 0) it.bestHandScore else Int.MAX_VALUE }
+            )
+            BotLeaderboardSort.LOSSES -> raw.sortedWith(
+                compareByDescending<BotStanding> { it.losses }
+                    .thenBy { it.wins }
+                    .thenByDescending { it.lastHandScore }
+            )
+            BotLeaderboardSort.BEST_HAND -> raw.sortedWith(
+                compareBy<BotStanding> { if (it.gamesPlayed > 0) 0 else 1 }
+                    .thenBy { it.bestHandScore }
+                    .thenByDescending { it.wins }
             )
         }
     }
@@ -164,7 +191,12 @@ fun LeaderboardScreen(
                         }
                     }
 
-                    if (leaderboardState is UiState.Success) {
+                    val badgeCount = if (activeTab == LeaderboardTab.PLAYERS) {
+                        if (leaderboardState is UiState.Success) "${sortedStandings.size} Ranked" else null
+                    } else {
+                        if (botLeaderboardState is UiState.Success) "${sortedBots.size} Bots" else null
+                    }
+                    if (badgeCount != null) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
@@ -173,7 +205,7 @@ fun LeaderboardScreen(
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = "${sortedStandings.size} Ranked",
+                                text = badgeCount,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = HolidayEmerald
@@ -183,6 +215,23 @@ fun LeaderboardScreen(
                 }
             }
 
+            // Players | Bots Segmented Tab Toggle
+            item(key = "tab_toggle") {
+                LeaderboardTabToggle(
+                    activeTab = activeTab,
+                    onSelectTab = { activeTab = it }
+                )
+            }
+
+            if (activeTab == LeaderboardTab.BOTS) {
+                botLeaderboardItems(
+                    botState = botLeaderboardState,
+                    sortedBots = sortedBots,
+                    sortBy = botSortBy,
+                    isCloudMode = isCloudMode,
+                    onSortChange = { botSortBy = it }
+                )
+            } else {
             // Player's Own Standing or Join CTA
             item(key = "my_standing") {
                 if (!isCloudMode) {
@@ -397,6 +446,7 @@ fun LeaderboardScreen(
                         }
                     }
                 }
+            }
             }
 
             item(key = "bottom_spacer") {

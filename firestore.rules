@@ -75,6 +75,33 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidUserDevice(data) {
+      return data.deviceId is string && data.deviceId.size() >= 8 && data.deviceId.size() <= 128 && data.deviceId.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 60 &&
+             data.provider in ['google', 'discord'] &&
+             (!('discordId' in data) || data.discordId == null || (data.discordId is string && data.discordId.size() <= 64)) &&
+             (!('discordUsername' in data) || data.discordUsername == null || (data.discordUsername is string && data.discordUsername.size() <= 40)) &&
+             data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 30 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             data.lastSeenAt is timestamp && data.lastSeenAt <= request.time;
+    }
+
+    function isValidBotStanding(data) {
+      return data.botId is string && data.botId.size() >= 1 && data.botId.size() <= 64 && data.botId.matches('^[a-z0-9_\\-]+$') &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 30 &&
+             data.wins is int && data.wins >= 0 && data.wins <= 100000 &&
+             data.losses is int && data.losses >= 0 && data.losses <= 100000 &&
+             data.gamesPlayed is int && data.gamesPlayed == data.wins + data.losses && data.gamesPlayed <= 200000 &&
+             data.bestHandScore is int && data.bestHandScore >= -8 && data.bestHandScore <= 100 &&
+             data.lastOutcome in ['won', 'lost'] &&
+             data.lastHandScore is int && data.lastHandScore >= -8 && data.lastHandScore <= 100 &&
+             data.lastWinnerName is string && data.lastWinnerName.size() >= 1 && data.lastWinnerName.size() <= 30 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // --- Collection: /users/{userId} ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -95,6 +122,31 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'provider', 'discordId', 'discordUsername', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- Subcollection: /users/{userId}/devices/{deviceId} ---
+      match /devices/{deviceId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(deviceId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().deviceId == deviceId &&
+                         incoming().keys().hasAll(['deviceId', 'userId', 'deviceLabel', 'provider', 'appVersion', 'createdAt', 'updatedAt', 'lastSeenAt']) &&
+                         incoming().keys().hasOnly(['deviceId', 'userId', 'deviceLabel', 'provider', 'discordId', 'discordUsername', 'appVersion', 'createdAt', 'updatedAt', 'lastSeenAt']) &&
+                         isValidUserDevice(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(deviceId) &&
+                         isValidUserDevice(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().deviceId == existing().deviceId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['deviceLabel', 'provider', 'discordId', 'discordUsername', 'appVersion', 'updatedAt', 'lastSeenAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(deviceId);
+      }
     }
 
     // --- Collection: /rooms/{roomCode} ---
@@ -202,6 +254,32 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'provider', 'wins', 'gamesPlayed', 'tournamentPoints', 'bestHandScore', 'bestSingleRoundPoints', 'winStreak', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // --- Collection: /botLeaderboard/{botId} ---
+    match /botLeaderboard/{botId} {
+      allow get: if isSignedIn() && isValidId(botId);
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 100;
+
+      allow create: if isSignedIn() &&
+                       isValidId(botId) &&
+                       incoming().botId == botId &&
+                       incoming().gamesPlayed == 1 &&
+                       incoming().keys().hasAll(['botId', 'displayName', 'wins', 'losses', 'gamesPlayed', 'bestHandScore', 'lastOutcome', 'lastHandScore', 'lastWinnerName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['botId', 'displayName', 'wins', 'losses', 'gamesPlayed', 'bestHandScore', 'lastOutcome', 'lastHandScore', 'lastWinnerName', 'createdAt', 'updatedAt']) &&
+                       isValidBotStanding(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(botId) &&
+                       isValidBotStanding(incoming()) &&
+                       incoming().botId == existing().botId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().wins >= existing().wins &&
+                       incoming().losses >= existing().losses &&
+                       incoming().gamesPlayed >= existing().gamesPlayed &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'wins', 'losses', 'gamesPlayed', 'bestHandScore', 'lastOutcome', 'lastHandScore', 'lastWinnerName', 'updatedAt']);
+
+      allow delete: if false;
     }
   }
 }

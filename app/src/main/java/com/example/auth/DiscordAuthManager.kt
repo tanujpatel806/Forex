@@ -4,8 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import android.util.Log
+import java.util.UUID
 import com.google.firebase.Firebase
 import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.auth.auth
@@ -63,6 +65,11 @@ object DiscordAuthManager {
     private const val KEY_PENDING_REDIRECT_URI = "pending_oauth_redirect_uri"
     private const val KEY_PENDING_CLIENT_ID = "pending_oauth_client_id"
     private const val KEY_PENDING_STATE_EXPIRES_AT = "pending_oauth_state_expires_at"
+    private const val KEY_SAVED_DISCORD_ID = "discord_saved_id"
+    private const val KEY_SAVED_DISCORD_DISPLAY_NAME = "discord_saved_display_name"
+    private const val KEY_SAVED_DISCORD_USERNAME = "discord_saved_username"
+    private const val KEY_SAVED_DISCORD_AVATAR_URL = "discord_saved_avatar_url"
+    private const val KEY_APP_DEVICE_ID = "app_device_id"
     private const val STATE_TTL_MS = 10 * 60 * 1000L
     private const val LOOPBACK_LIFETIME_MS = 3 * 60 * 1000L
     private const val MAX_CALLBACK_BODY_BYTES = 4096
@@ -80,6 +87,8 @@ object DiscordAuthManager {
     private var pendingClientId: String? = null
     @Volatile
     private var pendingExpiresAt: Long = 0L
+    @Volatile
+    private var isExchangingCallback: Boolean = false
     @Volatile
     private var loopbackJob: Job? = null
     @Volatile
@@ -182,12 +191,111 @@ object DiscordAuthManager {
     }
 
     /**
+     * Generates and persists a privacy-safe random UUID representing this app installation.
+     */
+    fun getOrCreateDeviceId(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_APP_DEVICE_ID, null)
+            ?.takeIf { it.length >= 8 && it.matches(Regex("^[a-zA-Z0-9_\\-]+$")) }
+        if (existing != null) return existing
+        val generated = "dev_${UUID.randomUUID().toString().replace("-", "")}"
+        prefs.edit().putString(KEY_APP_DEVICE_ID, generated).apply()
+        return generated
+    }
+
+    /**
+     * Human-readable hardware model label (e.g., "Google Pixel 8").
+     */
+    fun getDeviceLabel(): String {
+        val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
+        val model = Build.MODEL?.trim().orEmpty()
+        val combined = when {
+            model.startsWith(manufacturer, ignoreCase = true) -> model
+            manufacturer.isNotBlank() && model.isNotBlank() -> "$manufacturer $model"
+            model.isNotBlank() -> model
+            manufacturer.isNotBlank() -> manufacturer
+            else -> "Android Device"
+        }
+        return combined.replaceFirstChar { it.uppercase() }.take(60)
+    }
+
+    /**
+     * Restores the non-secret Discord identity (ID, display name, username, avatar URL)
+     * persisted locally so users stay connected across app restarts.
+     * Note: OAuth access tokens are intentionally never persisted on disk.
+     */
+    fun restorePersistedSession(context: Context): DiscordSession? {
+        val current = _discordSession.value
+        if (current != null) return current
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val discordId = prefs.getString(KEY_SAVED_DISCORD_ID, null)?.takeIf { it.isNotBlank() }
+            ?: return null
+        val displayName = prefs.getString(KEY_SAVED_DISCORD_DISPLAY_NAME, null)?.takeIf { it.isNotBlank() }
+            ?: "Discord Player"
+        val username = prefs.getString(KEY_SAVED_DISCORD_USERNAME, null)?.takeIf { it.isNotBlank() }
+            ?: displayName
+        val avatarUrl = prefs.getString(KEY_SAVED_DISCORD_AVATAR_URL, null).orEmpty()
+        val restored = DiscordSession(
+            discordId = discordId,
+            displayName = displayName.take(30),
+            username = username.take(40),
+            avatarUrl = avatarUrl,
+            accessToken = ""
+        )
+        _discordSession.value = restored
+        return restored
+    }
+
+    fun applyRestoredDiscordProfile(
+        context: Context?,
+        discordId: String,
+        displayName: String,
+        username: String,
+        avatarUrl: String
+    ) {
+        if (discordId.isBlank()) return
+        val existing = _discordSession.value
+        val session = DiscordSession(
+            discordId = discordId.take(64),
+            displayName = displayName.ifBlank { existing?.displayName ?: "Discord Player" }.take(30),
+            username = username.ifBlank { existing?.username ?: displayName }.take(40),
+            avatarUrl = avatarUrl.ifBlank { existing?.avatarUrl.orEmpty() },
+            accessToken = existing?.takeIf { it.discordId == discordId }?.accessToken.orEmpty()
+        )
+        _discordSession.value = session
+        if (context != null) {
+            savePersistedSession(context.applicationContext, session)
+        }
+    }
+
+    private fun savePersistedSession(appContext: Context, session: DiscordSession) {
+        // Persist non-secret identity metadata only (never persist raw OAuth access tokens)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SAVED_DISCORD_ID, session.discordId.take(64))
+            .putString(KEY_SAVED_DISCORD_DISPLAY_NAME, session.displayName.take(30))
+            .putString(KEY_SAVED_DISCORD_USERNAME, session.username.take(40))
+            .putString(KEY_SAVED_DISCORD_AVATAR_URL, session.avatarUrl.take(500))
+            .apply()
+    }
+
+    private fun clearPersistedSession(context: Context?) {
+        context?.applicationContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.remove(KEY_SAVED_DISCORD_ID)
+            ?.remove(KEY_SAVED_DISCORD_DISPLAY_NAME)
+            ?.remove(KEY_SAVED_DISCORD_USERNAME)
+            ?.remove(KEY_SAVED_DISCORD_AVATAR_URL)
+            ?.apply()
+    }
+
+    /**
      * Called from MainActivity.onResume so returning from the browser after cancelling
      * or hitting a Discord error page never leaves the Discord sign-in button stuck spinning.
      */
     fun onHostActivityResumed(incomingUri: Uri?) {
         val isOAuthReturn = incomingUri?.scheme == "cameoholiday26" && incomingUri.host == "oauth"
-        if (!isOAuthReturn && _isAuthorizing.value) {
+        if (!isOAuthReturn && !isExchangingCallback && _isAuthorizing.value) {
             _isAuthorizing.value = false
         }
     }
@@ -280,15 +388,17 @@ object DiscordAuthManager {
             val oauthCred = result.credential as? com.google.firebase.auth.OAuthCredential
             val accessToken = oauthCred?.accessToken
             if (!accessToken.isNullOrBlank()) {
-                fetchAndStoreDiscordUser(accessToken)
+                fetchAndStoreDiscordUser(accessToken, activity.applicationContext)
             } else if (user != null) {
-                _discordSession.value = DiscordSession(
+                val session = DiscordSession(
                     discordId = user.uid,
-                    displayName = user.displayName ?: "Discord Player",
-                    username = user.displayName ?: "Discord Player",
+                    displayName = (user.displayName ?: "Discord Player").take(30),
+                    username = (user.displayName ?: "Discord Player").take(40),
                     avatarUrl = user.photoUrl?.toString().orEmpty(),
                     accessToken = ""
                 )
+                savePersistedSession(activity.applicationContext, session)
+                _discordSession.value = session
             }
             _isAuthorizing.value = false
             Result.success(Unit)
@@ -303,51 +413,47 @@ object DiscordAuthManager {
     }
 
     /**
-     * Handles both `cameoholiday26://oauth/discord#access_token=...&state=...` and `cameocards://room?code=XYZ`.
+     * Handles `cameoholiday26://oauth/discord?...`, `cameocards://room?code=XYZ`,
+     * and HTTPS WhatsApp invite links (`https://.../room?code=XYZ`).
      */
     suspend fun handleDeepLink(context: Context, uri: Uri?) {
         if (uri == null) return
         val appContext = context.applicationContext
 
-        when {
-            uri.scheme == "cameocards" && uri.host == "room" -> {
-                val roomCode = uri.getQueryParameter("code")
-                    ?.trim()
-                    ?.uppercase()
-                    ?.filter { it.isLetterOrDigit() }
-                    ?.take(12)
-                if (!roomCode.isNullOrBlank() && roomCode.length >= 4) {
-                    _pendingInviteRoomCode.value = roomCode
-                }
-            }
-            uri.scheme == "cameoholiday26" && uri.host == "oauth" -> {
-                val normalizedPath = uri.path?.trimEnd('/') ?: ""
-                if (normalizedPath != "/discord") return
+        val inviteRoomCode = com.example.data.InviteLinkManager.extractRoomCodeFromUri(uri)
+        if (!inviteRoomCode.isNullOrBlank()) {
+            _pendingInviteRoomCode.value = inviteRoomCode
+            return
+        }
 
-                // Loopback bridge already completed sign-in and only bounced back to foreground the app
-                if (uri.getQueryParameter("completed") == "1") {
-                    _isAuthorizing.value = false
-                    return
-                }
+        if (uri.scheme == "cameoholiday26" && uri.host == "oauth") {
+            val normalizedPath = uri.path?.trimEnd('/') ?: ""
+            if (normalizedPath != "/discord") return
 
-                val fragmentParams = parseKeyValueParams(uri.encodedFragment)
-                val queryParams = parseKeyValueParams(uri.encodedQuery)
-                val params = if (fragmentParams.isNotEmpty()) fragmentParams else queryParams
-                processOAuthCallbackParams(appContext, params)
+            // Loopback bridge already completed sign-in and only bounced back to foreground the app
+            if (uri.getQueryParameter("completed") == "1") {
+                _isAuthorizing.value = false
+                return
             }
+
+            val fragmentParams = parseKeyValueParams(uri.encodedFragment)
+            val queryParams = parseKeyValueParams(uri.encodedQuery)
+            val params = if (fragmentParams.isNotEmpty()) fragmentParams else queryParams
+            processOAuthCallbackParams(appContext, params)
         }
     }
 
-    suspend fun refreshDiscordProfile(): Result<DiscordSession> {
+    suspend fun refreshDiscordProfile(context: Context? = null): Result<DiscordSession> {
         val current = _discordSession.value
             ?: return Result.failure(IllegalStateException("No active Discord session"))
         if (current.accessToken.isBlank()) return Result.success(current)
-        return fetchAndStoreDiscordUser(current.accessToken)
+        return fetchAndStoreDiscordUser(current.accessToken, context?.applicationContext)
     }
 
     fun clearDiscordSession(context: Context? = null) {
         stopLoopbackCallbackServer()
         clearPendingState(context)
+        clearPersistedSession(context)
         _discordSession.value = null
         _isAuthorizing.value = false
     }
@@ -356,7 +462,19 @@ object DiscordAuthManager {
         appContext: Context,
         params: Map<String, String>
     ): Boolean {
+        isExchangingCallback = true
         _isAuthorizing.value = true
+        try {
+            return processOAuthCallbackParamsInternal(appContext, params)
+        } finally {
+            isExchangingCallback = false
+        }
+    }
+
+    private suspend fun processOAuthCallbackParamsInternal(
+        appContext: Context,
+        params: Map<String, String>
+    ): Boolean {
         val error = params["error"]
         if (!error.isNullOrBlank()) {
             val desc = params["error_description"]?.take(120)
@@ -424,7 +542,7 @@ object DiscordAuthManager {
             }
         }
 
-        val result = fetchAndStoreDiscordUser(accessToken)
+        val result = fetchAndStoreDiscordUser(accessToken, appContext)
         stopLoopbackCallbackServer()
         _isAuthorizing.value = false
         return result.isSuccess
@@ -673,7 +791,10 @@ object DiscordAuthManager {
             ?.apply()
     }
 
-    private suspend fun fetchAndStoreDiscordUser(accessToken: String): Result<DiscordSession> {
+    private suspend fun fetchAndStoreDiscordUser(
+        accessToken: String,
+        appContext: Context? = null
+    ): Result<DiscordSession> {
         return try {
             val user = apiService.getCurrentUser("Bearer $accessToken")
             val session = DiscordSession(
@@ -683,6 +804,9 @@ object DiscordAuthManager {
                 avatarUrl = user.avatarUrl,
                 accessToken = accessToken
             )
+            if (appContext != null) {
+                savePersistedSession(appContext, session)
+            }
             _discordSession.value = session
             _authStatusMessage.value = "Signed in with Discord as ${session.displayName}!"
             Result.success(session)

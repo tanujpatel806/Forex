@@ -444,3 +444,194 @@ test("Leaderboard: owner create, monotonic round update, bounded list query succ
   );
 });
 
+// --- /users/{userId}/devices/{deviceId} SECURITY & PAYLOAD TESTS ---
+
+function makeDevice(deviceId, userId, createdAt) {
+  return {
+    deviceId,
+    userId,
+    deviceLabel: "Google Pixel 8",
+    provider: "discord",
+    discordId: "123456789012345678",
+    discordUsername: "alice_holiday",
+    appVersion: "1.0",
+    createdAt,
+    updatedAt: createdAt,
+    lastSeenAt: createdAt,
+  };
+}
+
+test("UserDevice: owner CRUD succeeds; cross-user, unauth, accessToken ghost field, and immutable createdAt fail", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const deviceId = "dev_1234567890abcdef";
+
+  const aliceDeviceRef = aliceDb.collection("users").doc(ALICE_UID).collection("devices").doc(deviceId);
+  const bobDeviceRef = bobDb.collection("users").doc(ALICE_UID).collection("devices").doc(deviceId);
+  const unauthDeviceRef = unauthDb.collection("users").doc(ALICE_UID).collection("devices").doc(deviceId);
+
+  // Unauthenticated denied
+  await assertFails(unauthDeviceRef.get());
+  await assertFails(unauthDeviceRef.set(makeDevice(deviceId, ALICE_UID, created)));
+
+  // Owner valid create & read/list
+  await assertSucceeds(aliceDeviceRef.set(makeDevice(deviceId, ALICE_UID, created)));
+  await assertSucceeds(aliceDeviceRef.get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("devices").get());
+
+  // Cross-user read/list/write/delete denied
+  await assertFails(bobDeviceRef.get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("devices").get());
+  await assertFails(bobDeviceRef.update({ deviceLabel: "Hacked", updatedAt: new Date(Date.now() - 1000), lastSeenAt: new Date(Date.now() - 1000) }));
+  await assertFails(bobDeviceRef.delete());
+
+  // Owner valid update
+  await assertSucceeds(
+    aliceDeviceRef.update({
+      deviceLabel: "Google Pixel 8 Pro",
+      provider: "discord",
+      discordId: "123456789012345678",
+      discordUsername: "alice_holiday",
+      appVersion: "1.1",
+      updatedAt: new Date(Date.now() - 2000),
+      lastSeenAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Ghost secret field `accessToken` must be rejected on create and update
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("devices").doc("dev_secret_test_01").set({
+      ...makeDevice("dev_secret_test_01", ALICE_UID, created),
+      accessToken: "should_never_be_stored",
+    })
+  );
+  await assertFails(
+    aliceDeviceRef.update({
+      accessToken: "should_never_be_stored",
+      updatedAt: new Date(Date.now() - 1000),
+      lastSeenAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Immutable createdAt and future timestamp denied
+  await assertFails(
+    aliceDeviceRef.update({
+      createdAt: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 1000),
+      lastSeenAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    aliceDeviceRef.update({
+      lastSeenAt: new Date(Date.now() + 600000),
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Owner delete allowed
+  await assertSucceeds(aliceDeviceRef.delete());
+});
+
+// --- /botLeaderboard/{botId} SECURITY & PAYLOAD TESTS ---
+
+function makeBotStanding(botId, displayName, wonRound, handScore, winnerName, createdAt) {
+  return {
+    botId,
+    displayName,
+    wins: wonRound ? 1 : 0,
+    losses: wonRound ? 0 : 1,
+    gamesPlayed: 1,
+    bestHandScore: handScore,
+    lastOutcome: wonRound ? "won" : "lost",
+    lastHandScore: handScore,
+    lastWinnerName: winnerName,
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
+
+test("BotLeaderboard: unauth denied; signed-in create, monotonic update, bounded list succeed; tampering fails", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const botId = "dasherbot";
+
+  // Unauthenticated denied
+  await assertFails(unauthDb.collection("botLeaderboard").doc(botId).get());
+  await assertFails(
+    unauthDb.collection("botLeaderboard").orderBy("wins", "desc").limit(50).get()
+  );
+  await assertFails(
+    unauthDb.collection("botLeaderboard").doc(botId).set(
+      makeBotStanding(botId, "DasherBot", true, 3, "DasherBot", created)
+    )
+  );
+
+  // Signed-in create with gamesPlayed == 1 succeeds
+  await assertSucceeds(
+    aliceDb.collection("botLeaderboard").doc(botId).set(
+      makeBotStanding(botId, "DasherBot", true, 3, "DasherBot", created)
+    )
+  );
+
+  // Another signed-in player can read, list (bounded), and monotonically update
+  await assertSucceeds(bobDb.collection("botLeaderboard").doc(botId).get());
+  await assertSucceeds(
+    bobDb.collection("botLeaderboard").orderBy("wins", "desc").limit(50).get()
+  );
+  await assertSucceeds(
+    bobDb.collection("botLeaderboard").doc(botId).update({
+      displayName: "DasherBot",
+      wins: 1,
+      losses: 1,
+      gamesPlayed: 2,
+      bestHandScore: 3,
+      lastOutcome: "lost",
+      lastHandScore: 14,
+      lastWinnerName: "Bob",
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Unbounded list query or limit > 100 must fail
+  await assertFails(bobDb.collection("botLeaderboard").get());
+  await assertFails(
+    bobDb.collection("botLeaderboard").orderBy("wins", "desc").limit(150).get()
+  );
+
+  // Decreasing wins/losses or mismatched gamesPlayed must fail
+  await assertFails(
+    aliceDb.collection("botLeaderboard").doc(botId).update({
+      wins: 0,
+      gamesPlayed: 1,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("botLeaderboard").doc(botId).update({
+      losses: 0,
+      gamesPlayed: 1,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("botLeaderboard").doc(botId).update({
+      wins: 2,
+      losses: 1,
+      gamesPlayed: 10,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Invalid lastOutcome or delete denied
+  await assertFails(
+    aliceDb.collection("botLeaderboard").doc(botId).update({
+      lastOutcome: "draw",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(aliceDb.collection("botLeaderboard").doc(botId).delete());
+});

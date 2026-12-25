@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
         enableEdgeToEdge()
+        DiscordAuthManager.restorePersistedSession(applicationContext)
         handleIncomingIntent(intent)
 
         setContent {
@@ -207,6 +208,13 @@ fun CameoAppRoot() {
                             val databaseId = app.getString(R.string.firestore_database_id)
                             val db = FirebaseFirestore.getInstance(databaseId)
                             val discord = DiscordAuthManager.discordSession.value
+                            val deviceId = DiscordAuthManager.getOrCreateDeviceId(app)
+                            val deviceLabel = DiscordAuthManager.getDeviceLabel()
+                            val versionName = try {
+                                app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "1.0"
+                            } catch (_: Exception) {
+                                "1.0"
+                            }
                             CameoViewModel(
                                 repository = CameoRepository(db),
                                 currentUserId = uid,
@@ -216,7 +224,11 @@ fun CameoAppRoot() {
                                 initialAvatarUrl = discord?.avatarUrl
                                     ?: firebaseUser.photoUrl?.toString()
                                     ?: "",
-                                initialProvider = if (discord != null) "discord" else "google"
+                                initialProvider = if (discord != null) "discord" else "google",
+                                deviceId = deviceId,
+                                deviceLabel = deviceLabel,
+                                appVersion = versionName,
+                                appContext = app.applicationContext
                             )
                         }
                     }
@@ -237,6 +249,7 @@ fun CameoAppRoot() {
                         signOutAll(
                             credentialManager = credentialManager,
                             scope = scope,
+                            context = context.applicationContext,
                             onBeforeFirebaseSignOut = { vm.leaveActiveRoom() },
                             onSignOutComplete = {
                                 currentUser = null
@@ -259,7 +272,10 @@ fun CameoAppRoot() {
                                 currentUserId = "discord_${ds.discordId}",
                                 initialDisplayName = ds.displayName,
                                 initialAvatarUrl = ds.avatarUrl,
-                                initialProvider = "discord"
+                                initialProvider = "discord",
+                                deviceId = DiscordAuthManager.getOrCreateDeviceId(context.applicationContext),
+                                deviceLabel = DiscordAuthManager.getDeviceLabel(),
+                                appContext = context.applicationContext
                             )
                         }
                     }
@@ -385,6 +401,7 @@ private fun AuthenticatedGameShell(
     val profile by viewModel.activeProfile.collectAsStateWithLifecycle()
     val myRoomsState by viewModel.myRoomsState.collectAsStateWithLifecycle()
     val leaderboardState by viewModel.leaderboardState.collectAsStateWithLifecycle()
+    val botLeaderboardState by viewModel.botLeaderboardState.collectAsStateWithLifecycle()
     val activeRoom by viewModel.activeRoomState.collectAsStateWithLifecycle()
     val localUi by viewModel.localUi.collectAsStateWithLifecycle()
     var showLeaderboard by remember { mutableStateOf(false) }
@@ -439,6 +456,7 @@ private fun AuthenticatedGameShell(
             showLeaderboard -> {
                 LeaderboardScreen(
                     leaderboardState = leaderboardState,
+                    botLeaderboardState = botLeaderboardState,
                     currentUserId = viewModel.currentUserId,
                     profile = profile,
                     isCloudMode = isCloudMode,

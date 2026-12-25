@@ -1,10 +1,13 @@
 package com.example.ui
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.auth.DiscordAuthManager
 import com.example.auth.DiscordSession
+import com.example.data.BotRoundOutcome
+import com.example.data.BotStanding
 import com.example.data.CameoGameEngine
 import com.example.data.CameoPlayer
 import com.example.data.CameoRepository
@@ -50,7 +53,11 @@ class CameoViewModel(
     val currentUserId: String,
     initialDisplayName: String,
     initialAvatarUrl: String,
-    initialProvider: String
+    initialProvider: String,
+    private val deviceId: String = "",
+    private val deviceLabel: String = "Android Device",
+    private val appVersion: String = "1.0",
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     private val _activeRoomCode = MutableStateFlow<String?>(null)
@@ -89,6 +96,8 @@ class CameoViewModel(
                 initialValue = if (repository != null) UiState.Loading else UiState.Success(emptyList())
             )
 
+    private val _localBotStandings = MutableStateFlow<List<BotStanding>>(emptyList())
+
     val leaderboardState: StateFlow<UiState<List<TournamentStanding>>> =
         (repository?.observeLeaderboard(50L) ?: flowOf(emptyList()))
             .map<List<TournamentStanding>, UiState<List<TournamentStanding>>> { UiState.Success(it) }
@@ -106,6 +115,34 @@ class CameoViewModel(
                 started = SharingStarted.WhileSubscribed(5000L),
                 initialValue = if (repository != null) UiState.Loading else UiState.Success(emptyList())
             )
+
+    val botLeaderboardState: StateFlow<UiState<List<BotStanding>>> =
+        if (repository != null) {
+            repository.observeBotLeaderboard(50L)
+                .map<List<BotStanding>, UiState<List<BotStanding>>> { UiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing bot leaderboard", rootError)
+                    emit(UiState.Error(rootError.message ?: "Failed to load bot leaderboard"))
+                }
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5000L),
+                    initialValue = UiState.Loading
+                )
+        } else {
+            _localBotStandings
+                .map<List<BotStanding>, UiState<List<BotStanding>>> { UiState.Success(it) }
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5000L),
+                    initialValue = UiState.Success(emptyList())
+                )
+        }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val activeRoomState: StateFlow<CameoRoom?> =
@@ -142,8 +179,8 @@ class CameoViewModel(
         if (repository != null) {
             syncInitialProfile()
             observeCloudProfile()
-            observeFinishedRoundRecording()
         }
+        observeFinishedRoundRecording()
         observeDiscordUpdates()
         observeBotTurns()
     }
@@ -174,6 +211,16 @@ class CameoViewModel(
                 discordId = discord?.discordId,
                 discordUsername = discord?.username
             )
+            if (deviceId.isNotBlank()) {
+                repository?.upsertUserDevice(
+                    deviceId = deviceId,
+                    deviceLabel = deviceLabel,
+                    provider = provider,
+                    discordId = discord?.discordId,
+                    discordUsername = discord?.username,
+                    appVersion = appVersion
+                )
+            }
         }
     }
 
@@ -191,6 +238,15 @@ class CameoViewModel(
                 .collectLatest { remote ->
                     if (remote != null && remote.displayName.isNotBlank()) {
                         _activeProfile.value = remote
+                        if (remote.provider == "discord" && !remote.discordId.isNullOrBlank()) {
+                            DiscordAuthManager.applyRestoredDiscordProfile(
+                                context = appContext,
+                                discordId = remote.discordId,
+                                displayName = remote.displayName,
+                                username = remote.discordUsername ?: remote.displayName,
+                                avatarUrl = remote.avatarUrl.orEmpty()
+                            )
+                        }
                     }
                 }
         }
@@ -221,6 +277,16 @@ class CameoViewModel(
             discordId = session.discordId,
             discordUsername = session.username
         )
+        if (deviceId.isNotBlank()) {
+            repository?.upsertUserDevice(
+                deviceId = deviceId,
+                deviceLabel = deviceLabel,
+                provider = "discord",
+                discordId = session.discordId,
+                discordUsername = session.username,
+                appVersion = appVersion
+            )
+        }
         syncProfileIntoActiveRoom()
     }
 
@@ -228,7 +294,7 @@ class CameoViewModel(
         viewModelScope.launch {
             val discord = DiscordAuthManager.discordSession.value
             if (discord != null && discord.accessToken.isNotBlank()) {
-                val refreshed = DiscordAuthManager.refreshDiscordProfile()
+                val refreshed = DiscordAuthManager.refreshDiscordProfile(appContext)
                 refreshed.onSuccess { session ->
                     applyDiscordSession(session)
                     showToast("Discord profile synced: ${session.displayName}")
@@ -318,7 +384,6 @@ class CameoViewModel(
     }
 
     private fun observeFinishedRoundRecording() {
-        val repo = repository ?: return
         viewModelScope.launch {
             activeRoomState.collect { room ->
                 val prevCode = lastObservedRoomCode
@@ -330,30 +395,88 @@ class CameoViewModel(
                 val transitionedFromPlay = prevCode == room.roomCode && prevStatus == "playing"
                 if (!transitionedFromPlay) return@collect
 
-                val myPlayer = room.players.find { it.id == currentUserId } ?: return@collect
                 val roundKey = "${room.roomCode}_${room.updatedAt?.seconds ?: 0L}_${room.lastEvent}"
                 if (!recordedRoundKeys.add(roundKey)) return@collect
 
-                val scores = room.players.map { it.id to CameoGameEngine.getHandScore(it.cards) }
-                val lowestScore = scores.minOfOrNull { it.second } ?: return@collect
-                val myHandScore = CameoGameEngine.getHandScore(myPlayer.cards)
-                val wonRound = myHandScore == lowestScore
-                val profile = _activeProfile.value
+                val scoredPlayers = room.players.map { it to CameoGameEngine.getHandScore(it.cards) }
+                val lowestScore = scoredPlayers.minOfOrNull { it.second } ?: return@collect
+                val winnerNames = scoredPlayers.filter { it.second == lowestScore }.map { it.first.name }
+                val winnerSummary = winnerNames.joinToString(" & ").take(30).ifBlank { "Winner" }
 
-                val result = repo.recordTournamentRoundResult(
-                    displayName = profile.displayName,
-                    avatarUrl = profile.avatarUrl,
-                    provider = profile.provider,
-                    wonRound = wonRound,
-                    handScore = myHandScore
-                )
-                result.onSuccess { earnedPts ->
-                    val prefix = if (wonRound) "🏆 Tournament Win!" else "🎄 Round Recorded!"
-                    showToast("$prefix +$earnedPts Holiday pts (Hand: $myHandScore)")
-                }.onFailure { err ->
-                    Log.w(TAG, "Failed to record tournament result", err)
+                val repo = repository
+                val myPair = scoredPlayers.find { it.first.id == currentUserId }
+                if (repo != null && myPair != null) {
+                    val myHandScore = myPair.second
+                    val wonRound = myHandScore == lowestScore
+                    val profile = _activeProfile.value
+
+                    val result = repo.recordTournamentRoundResult(
+                        displayName = profile.displayName,
+                        avatarUrl = profile.avatarUrl,
+                        provider = profile.provider,
+                        wonRound = wonRound,
+                        handScore = myHandScore
+                    )
+                    result.onSuccess { earnedPts ->
+                        val prefix = if (wonRound) "🏆 Tournament Win!" else "🎄 Round Recorded!"
+                        showToast("$prefix +$earnedPts Holiday pts (Hand: $myHandScore)")
+                    }.onFailure { err ->
+                        Log.w(TAG, "Failed to record tournament result", err)
+                    }
+                }
+
+                // Record bot wins/losses (in cloud mode, only the room host writes to avoid duplicates)
+                val botOutcomes = scoredPlayers
+                    .filter { it.first.bot }
+                    .map { (botPlayer, score) ->
+                        BotRoundOutcome(
+                            botId = CameoGameEngine.botIdFor(botPlayer.name),
+                            displayName = botPlayer.name,
+                            wonRound = score == lowestScore,
+                            handScore = score,
+                            winnerName = winnerSummary
+                        )
+                    }
+
+                if (botOutcomes.isNotEmpty()) {
+                    if (repo != null && room.hostId == currentUserId) {
+                        repo.recordBotRoundResults(botOutcomes).onFailure { err ->
+                            Log.w(TAG, "Failed to record bot leaderboard results", err)
+                        }
+                    } else if (repo == null) {
+                        recordLocalBotStandings(botOutcomes)
+                    }
                 }
             }
+        }
+    }
+
+    private fun recordLocalBotStandings(outcomes: List<BotRoundOutcome>) {
+        _localBotStandings.update { existingList ->
+            val byId = existingList.associateBy { it.botId }.toMutableMap()
+            for (outcome in outcomes) {
+                val prev = byId[outcome.botId]
+                val nextWins = (prev?.wins ?: 0) + if (outcome.wonRound) 1 else 0
+                val nextLosses = (prev?.losses ?: 0) + if (outcome.wonRound) 0 else 1
+                val nextBestHand = if (prev == null || prev.gamesPlayed == 0) {
+                    outcome.handScore
+                } else {
+                    minOf(prev.bestHandScore, outcome.handScore)
+                }
+                byId[outcome.botId] = BotStanding(
+                    id = outcome.botId,
+                    botId = outcome.botId,
+                    displayName = outcome.displayName,
+                    wins = nextWins,
+                    losses = nextLosses,
+                    gamesPlayed = nextWins + nextLosses,
+                    bestHandScore = nextBestHand,
+                    lastOutcome = if (outcome.wonRound) "won" else "lost",
+                    lastHandScore = outcome.handScore,
+                    lastWinnerName = outcome.winnerName
+                )
+            }
+            byId.values.sortedByDescending { it.wins }
         }
     }
 

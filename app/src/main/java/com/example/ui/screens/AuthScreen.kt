@@ -415,19 +415,6 @@ fun AuthScreen(
                     )
                     HorizontalDivider(modifier = Modifier.weight(1f), color = SlateBorder)
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                TextButton(
-                    onClick = onOpenOAuthSetup,
-                    modifier = Modifier.testTag("open_redirect_guide_button")
-                ) {
-                    Text(
-                        text = "Configure Discord Client ID & Redirect URL",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = HolidayGoldText
-                    )
-                }
             }
         }
     }

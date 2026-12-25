@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SmartToy
@@ -28,10 +28,17 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,9 +47,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.CameoRoom
+import com.example.data.InviteLinkManager
 import com.example.ui.components.AvatarCircle
 import com.example.ui.components.copyToClipboard
 import com.example.ui.theme.DiscordBlurple
@@ -70,8 +79,13 @@ fun LobbyScreen(
 ) {
     val context = LocalContext.current
     val isHost = room.hostId == currentUserId
-    val inviteLink = "cameocards://room?code=${room.roomCode}"
-    val shareMessage = "🎄 Join my Cameo Holiday Card Game room!\nRoom Code: ${room.roomCode}\nTap to join: $inviteLink"
+    var downloadUrl by remember { mutableStateOf(InviteLinkManager.getAppDownloadUrl(context)) }
+    var isEditingDownloadUrl by remember { mutableStateOf(false) }
+    var downloadUrlInput by remember(downloadUrl) { mutableStateOf(downloadUrl) }
+    val inviteLink = remember(room.roomCode) { InviteLinkManager.buildHttpsInviteLink(room.roomCode) }
+    val shareMessage = remember(room.roomCode, downloadUrl) {
+        InviteLinkManager.buildWhatsAppInviteMessage(room.roomCode, downloadUrl)
+    }
 
     Box(
         modifier = Modifier
@@ -143,7 +157,7 @@ fun LobbyScreen(
 
             HorizontalDivider(color = SlateBorder)
 
-            // WhatsApp & Invite Sharing Card (for Cloud rooms)
+            // WhatsApp HTTPS Room Invite + Separate Direct App Download Link
             if (isCloudMode) {
                 Column(
                     modifier = Modifier
@@ -155,10 +169,45 @@ fun LobbyScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Invite Friends — Share your room code or tap WhatsApp!",
+                        text = "Invite Friends — Clickable HTTPS link opens straight into Room ${room.roomCode}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SnowWhite.copy(alpha = 0.85f)
+                        color = SnowWhite.copy(alpha = 0.9f)
                     )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SlateSurfaceElevated)
+                            .border(1.dp, SlateBorder, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = inviteLink,
+                            fontSize = 11.sp,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = HolidayEmerald,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = {
+                                copyToClipboard(context, "Cameo HTTPS Invite Link", inviteLink)
+                                onToast("Copied HTTPS invite link!", false)
+                            },
+                            modifier = Modifier.testTag("copy_https_invite_link_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copy HTTPS invite link",
+                                tint = HolidayGoldText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -169,7 +218,7 @@ fun LobbyScreen(
                                 copyToClipboard(context, "Cameo Room Code", room.roomCode)
                                 onToast("Room code ${room.roomCode} copied!", false)
                             },
-                            modifier = Modifier.weight(1f).height(46.dp).testTag("copy_room_code_button"),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("copy_room_code_button"),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, tint = SnowWhite, modifier = Modifier.size(16.dp))
@@ -179,25 +228,138 @@ fun LobbyScreen(
 
                         Button(
                             onClick = {
-                                val waUri = Uri.parse("https://wa.me/?text=${Uri.encode(shareMessage)}")
-                                val waIntent = Intent(Intent.ACTION_VIEW, waUri)
-                                try {
-                                    context.startActivity(waIntent)
-                                } catch (_: Exception) {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, shareMessage)
-                                    }
-                                    context.startActivity(Intent.createChooser(shareIntent, "Invite to Cameo"))
-                                }
+                                InviteLinkManager.shareViaWhatsAppOrChooser(
+                                    context = context,
+                                    message = shareMessage,
+                                    chooserTitle = "Invite to Cameo"
+                                )
                             },
-                            modifier = Modifier.weight(1.25f).height(46.dp).testTag("whatsapp_share_button"),
+                            modifier = Modifier.weight(1.25f).height(48.dp).testTag("whatsapp_share_button"),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen, contentColor = WinterNightBg)
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("WhatsApp Invite", fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+
+                    HorizontalDivider(color = SlateBorder)
+
+                    // Separate Direct App Download Link
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "DIRECT APP DOWNLOAD LINK",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HolidayGoldText
+                        )
+                        IconButton(
+                            onClick = {
+                                isEditingDownloadUrl = !isEditingDownloadUrl
+                                downloadUrlInput = downloadUrl
+                            },
+                            modifier = Modifier.testTag("edit_download_link_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit direct app download URL",
+                                tint = HolidayGoldText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    if (isEditingDownloadUrl) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = downloadUrlInput,
+                                onValueChange = { downloadUrlInput = it },
+                                placeholder = { Text("https://...", color = SlateMutedText) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("custom_download_url_input"),
+                                textStyle = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = SnowWhite
+                                ),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = HolidayGold,
+                                    unfocusedBorderColor = SlateBorder,
+                                    focusedContainerColor = SlateSurfaceElevated,
+                                    unfocusedContainerColor = SlateSurfaceElevated
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            Button(
+                                onClick = {
+                                    InviteLinkManager.saveAppDownloadUrl(context, downloadUrlInput)
+                                        .onSuccess { saved ->
+                                            downloadUrl = saved
+                                            isEditingDownloadUrl = false
+                                            onToast("Download link saved!", false)
+                                        }
+                                        .onFailure { err ->
+                                            onToast(err.message ?: "Invalid https:// link", true)
+                                        }
+                                },
+                                modifier = Modifier.height(48.dp).testTag("save_download_url_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = HolidayGold, contentColor = WinterNightBg)
+                            ) {
+                                Text("Save", fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = downloadUrl,
+                            fontSize = 11.sp,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = SlateMutedText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                if (!InviteLinkManager.openExternalHttpsUrl(context, downloadUrl)) {
+                                    onToast("Could not open download link", true)
+                                }
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("download_app_direct_button"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, tint = HolidayGold, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Download App", color = SnowWhite, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = {
+                                InviteLinkManager.shareViaWhatsAppOrChooser(
+                                    context = context,
+                                    message = InviteLinkManager.buildAppDownloadShareMessage(downloadUrl),
+                                    chooserTitle = "Share Cameo App Download Link"
+                                )
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("share_app_download_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = DiscordBlurple, contentColor = SnowWhite)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Share App Link", fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }

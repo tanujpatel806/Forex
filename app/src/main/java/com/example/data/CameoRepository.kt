@@ -529,4 +529,167 @@ class CameoRepository(
             Result.failure(e)
         }
     }
+
+    // --- User Device Persistence ---
+
+    suspend fun upsertUserDevice(
+        deviceId: String,
+        deviceLabel: String,
+        provider: String,
+        discordId: String? = null,
+        discordUsername: String? = null,
+        appVersion: String = "1.0"
+    ): Result<Unit> {
+        val safeDeviceId = deviceId.trim().take(128)
+        if (safeDeviceId.length < 8) {
+            return Result.failure(IllegalArgumentException("Invalid device ID."))
+        }
+        val safeLabel = deviceLabel.trim().take(60).ifBlank { "Android Device" }
+        val safeProvider = if (provider == "discord") "discord" else "google"
+        val safeDiscordId = discordId?.trim()?.take(64)?.ifBlank { null }
+        val safeDiscordUser = discordUsername?.trim()?.take(40)?.ifBlank { null }
+        val safeVersion = appVersion.trim().take(30).ifBlank { "1.0" }
+
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/devices/$safeDeviceId"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid)
+                .collection("devices").document(safeDeviceId)
+            docPath = docRef.path
+            val existing = docRef.get().await()
+
+            if (!existing.exists()) {
+                val createPayload = mutableMapOf<String, Any>(
+                    "deviceId" to safeDeviceId,
+                    "userId" to uid,
+                    "deviceLabel" to safeLabel,
+                    "provider" to safeProvider,
+                    "appVersion" to safeVersion,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "lastSeenAt" to FieldValue.serverTimestamp()
+                )
+                safeDiscordId?.let { createPayload["discordId"] = it }
+                safeDiscordUser?.let { createPayload["discordUsername"] = it }
+                docRef.set(createPayload).await()
+            } else {
+                val updatePayload = mutableMapOf<String, Any?>(
+                    "deviceLabel" to safeLabel,
+                    "provider" to safeProvider,
+                    "appVersion" to safeVersion,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "lastSeenAt" to FieldValue.serverTimestamp()
+                )
+                if (safeDiscordId != null) updatePayload["discordId"] = safeDiscordId
+                if (safeDiscordUser != null) updatePayload["discordUsername"] = safeDiscordUser
+                docRef.update(updatePayload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- Bot Win/Loss Leaderboard ---
+
+    fun observeBotLeaderboard(limit: Long = 50L): Flow<List<BotStanding>> = flow {
+        val clampedLimit = limit.coerceIn(1L, 100L)
+        val path = "botLeaderboard"
+        emitAll(
+            db.collection("botLeaderboard")
+                .orderBy("wins", Query.Direction.DESCENDING)
+                .limit(clampedLimit)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        BotStanding::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser != null) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun recordBotRoundResults(outcomes: List<BotRoundOutcome>): Result<Unit> {
+        if (outcomes.isEmpty()) return Result.success(Unit)
+        var currentPath = "botLeaderboard"
+        return try {
+            requireUserId()
+            for (outcome in outcomes) {
+                val safeBotId = CameoGameEngine.botIdFor(outcome.botId.ifBlank { outcome.displayName })
+                val safeName = outcome.displayName.trim().take(30).ifBlank { "Holiday Bot" }
+                val safeWinner = outcome.winnerName.trim().take(30).ifBlank { "Unknown" }
+                val clampedHand = outcome.handScore.coerceIn(-8, 100)
+                val lastOutcomeStr = if (outcome.wonRound) "won" else "lost"
+
+                val docRef = db.collection("botLeaderboard").document(safeBotId)
+                currentPath = docRef.path
+                val snapshot = docRef.get().await()
+
+                if (!snapshot.exists()) {
+                    val createPayload = mapOf<String, Any>(
+                        "botId" to safeBotId,
+                        "displayName" to safeName,
+                        "wins" to (if (outcome.wonRound) 1 else 0),
+                        "losses" to (if (outcome.wonRound) 0 else 1),
+                        "gamesPlayed" to 1,
+                        "bestHandScore" to clampedHand,
+                        "lastOutcome" to lastOutcomeStr,
+                        "lastHandScore" to clampedHand,
+                        "lastWinnerName" to safeWinner,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    docRef.set(createPayload).await()
+                } else {
+                    val prev = snapshot.toObject(
+                        BotStanding::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ) ?: BotStanding(botId = safeBotId, displayName = safeName)
+
+                    val nextWins = (prev.wins + if (outcome.wonRound) 1 else 0).coerceAtMost(100000)
+                    val nextLosses = (prev.losses + if (outcome.wonRound) 0 else 1).coerceAtMost(100000)
+                    val nextGames = (nextWins + nextLosses).coerceAtMost(200000)
+                    val nextBestHand = if (prev.gamesPlayed == 0) {
+                        clampedHand
+                    } else {
+                        minOf(prev.bestHandScore, clampedHand).coerceIn(-8, 100)
+                    }
+
+                    val updatePayload = mapOf<String, Any>(
+                        "displayName" to safeName,
+                        "wins" to nextWins,
+                        "losses" to nextLosses,
+                        "gamesPlayed" to nextGames,
+                        "bestHandScore" to nextBestHand,
+                        "lastOutcome" to lastOutcomeStr,
+                        "lastHandScore" to clampedHand,
+                        "lastWinnerName" to safeWinner,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    docRef.update(updatePayload).await()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, currentPath)
+            Result.failure(e)
+        }
+    }
 }
+

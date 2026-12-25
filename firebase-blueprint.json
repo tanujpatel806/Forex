@@ -214,6 +214,134 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserDevice": {
+      "title": "UserDevice",
+      "description": "Privacy-safe app-instance device record linked to a player's account (stores random UUID deviceId, model label, and non-secret Discord link metadata; never stores OAuth access tokens).",
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "description": "App-instance random UUID generated locally and persisted in SharedPreferences."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the device owner."
+        },
+        "deviceLabel": {
+          "type": "string",
+          "description": "Human-readable manufacturer/model label (e.g., Google Pixel 8)."
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["google", "discord"],
+          "description": "Active identity provider associated with this device."
+        },
+        "discordId": {
+          "type": "string",
+          "description": "Optional linked Discord user ID (non-secret)."
+        },
+        "discordUsername": {
+          "type": "string",
+          "description": "Optional linked Discord username (non-secret)."
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "App version string reported by the device."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the device was first saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the device record was last updated."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the device was last active."
+        }
+      },
+      "required": [
+        "deviceId",
+        "userId",
+        "deviceLabel",
+        "provider",
+        "appVersion",
+        "createdAt",
+        "updatedAt",
+        "lastSeenAt"
+      ]
+    },
+    "BotStanding": {
+      "title": "BotStanding",
+      "description": "Global bot leaderboard entry tracking each AI bot's wins, losses, best low Cameo hand score, and latest match outcome.",
+      "type": "object",
+      "properties": {
+        "botId": {
+          "type": "string",
+          "description": "Deterministic slug ID derived from the bot's display name."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Bot display name shown at the card table."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total completed Cameo rounds won by this bot."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Total completed Cameo rounds lost by this bot."
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total completed Cameo rounds played by this bot (wins + losses)."
+        },
+        "bestHandScore": {
+          "type": "integer",
+          "description": "Lowest (best) Cameo hand score achieved by this bot."
+        },
+        "lastOutcome": {
+          "type": "string",
+          "enum": ["won", "lost"],
+          "description": "Outcome of this bot's most recently recorded round."
+        },
+        "lastHandScore": {
+          "type": "integer",
+          "description": "Hand score of this bot in the most recently recorded round."
+        },
+        "lastWinnerName": {
+          "type": "string",
+          "description": "Display name of the winner of the bot's most recently recorded round."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the bot standing was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest recorded bot round result."
+        }
+      },
+      "required": [
+        "botId",
+        "displayName",
+        "wins",
+        "losses",
+        "gamesPlayed",
+        "bestHandScore",
+        "lastOutcome",
+        "lastHandScore",
+        "lastWinnerName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -222,6 +350,12 @@
         "$ref": "#/entities/UserProfile"
       },
       "description": "Per-user Cameo profile storing Google/Discord display name and avatar."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": {
+        "$ref": "#/entities/UserDevice"
+      },
+      "description": "Owner-scoped device records linked to each authenticated player account."
     },
     "/rooms/{roomCode}": {
       "schema": {
@@ -234,6 +368,12 @@
         "$ref": "#/entities/TournamentStanding"
       },
       "description": "Global Holiday Tournament leaderboard standings ranked by points, wins, and best Cameo score."
+    },
+    "/botLeaderboard/{botId}": {
+      "schema": {
+        "$ref": "#/entities/BotStanding"
+      },
+      "description": "Global bot win/loss leaderboard recording which bots won or lost recent Cameo rounds."
     }
   }
 }
