@@ -1,6 +1,6 @@
 {
-  "name": "Cameo",
-  "description": "Festive Holiday Edition 4-8 player multiplayer card game with Google & Discord Sign-In, real-time rooms, power cards, and practice bots.",
+  "name": "FX Pulse",
+  "description": "Live currency converter and exchange rate calculator with 160+ world currencies, bank fee estimator, multi-currency rates board, and interactive historical trend charts.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

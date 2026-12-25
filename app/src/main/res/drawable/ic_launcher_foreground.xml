@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_cameo_app_logo"
+        android:drawable="@drawable/fx_pulse_icon_1798195754095"
         android:gravity="center" />
 </layer-list>

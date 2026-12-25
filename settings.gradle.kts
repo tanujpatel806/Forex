@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Cameo"
+rootProject.name = "FX Pulse"
 
 include(":app")
